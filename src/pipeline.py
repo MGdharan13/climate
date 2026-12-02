@@ -6,6 +6,7 @@ from pathlib import Path
 
 from src.column_cleaner import remove_unwanted_columns
 from src.config import DATA_DIR
+from src.scd import update_city_scd2
 from src.transforms import build_gold, clean_climate
 from src.validation import REQUIRED_COLUMNS, normalize_columns, validate_record
 
@@ -158,11 +159,15 @@ def run_pipeline(input_file):
     # 6. Create Gold analytics
     daily_data, city_data = build_gold(silver_rows)
 
-    # 7. Save Silver, rejected, and Gold data
+    # 7. Save Silver, rejected, Gold, and SCD Type 2 data
     save_csv(silver_rows, DATA_DIR / "silver" / "climate_clean")
     save_csv(rejected_rows, DATA_DIR / "quarantine" / "rejected_records")
     save_csv(daily_data, DATA_DIR / "gold" / "daily_city_climate")
     save_csv(city_data, DATA_DIR / "gold" / "city_summary")
+
+    scd_folder = DATA_DIR / "gold" / "dim_city_scd2"
+    scd_rows = update_city_scd2(read_csv(scd_folder), city_data, run_id)
+    save_csv(scd_rows, scd_folder)
 
     # 8. Save run information
     result = {
@@ -174,6 +179,7 @@ def run_pipeline(input_file):
         "rejected_rows": len(rejected_rows),
         "gold_daily_rows": len(daily_data),
         "gold_city_rows": len(city_data),
+        "scd_rows": len(scd_rows),
     }
 
     metadata_folder = DATA_DIR / "metadata"

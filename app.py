@@ -51,6 +51,7 @@ def render_page(message="", page=1):
     summary = read_csv(DATA_DIR / "gold" / "city_summary")
     daily = read_csv(DATA_DIR / "gold" / "daily_city_climate")
     rejected = read_csv(DATA_DIR / "quarantine" / "rejected_records")
+    scd = read_csv(DATA_DIR / "gold" / "dim_city_scd2")
 
     page_size = 20
     total_pages = max(1, (len(daily) + page_size - 1) // page_size)
@@ -159,6 +160,11 @@ def render_page(message="", page=1):
         <div class="card">
             <h2>City Summary</h2>
             {render_table(summary, limit=0)}
+        </div>
+
+        <div class="card">
+            <h2>City SCD Type 2 History</h2>
+            {render_table(list(reversed(scd)), limit=20)}
         </div>
 
         <div class="card">
