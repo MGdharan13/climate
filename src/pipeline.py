@@ -6,6 +6,7 @@ from pathlib import Path
 
 from src.column_cleaner import remove_unwanted_columns
 from src.config import DATA_DIR
+from src.db import save_pipeline_to_mysql
 from src.scd import update_city_scd2
 from src.transforms import build_gold, clean_climate
 from src.validation import REQUIRED_COLUMNS, normalize_columns, validate_record
@@ -169,6 +170,12 @@ def run_pipeline(input_file):
     scd_rows = update_city_scd2(read_csv(scd_folder), city_data, run_id)
     save_csv(scd_rows, scd_folder)
 
+    try:
+        save_pipeline_to_mysql(silver_rows, daily_data, city_data, scd_rows, rejected_rows)
+        mysql_status = "saved"
+    except Exception as exc:
+        mysql_status = f"skipped ({exc})"
+
     # 8. Save run information
     result = {
         "run_id": run_id,
@@ -180,6 +187,7 @@ def run_pipeline(input_file):
         "gold_daily_rows": len(daily_data),
         "gold_city_rows": len(city_data),
         "scd_rows": len(scd_rows),
+        "mysql_status": mysql_status,
     }
 
     metadata_folder = DATA_DIR / "metadata"
