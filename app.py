@@ -241,6 +241,7 @@ def render_page(message="", page=1):
     <div class="stat"><span>Silver Rows</span><b>{metadata.get('silver_rows', 0):,}</b></div>
     <div class="stat"><span>Rejected Rows</span><b>{metadata.get('rejected_rows', 0):,}</b></div>
     <div class="stat"><span>Cities</span><b>{len(summary):,}</b></div>
+    <div class="stat"><span>Snowflake</span><b style="font-size:15px;">{html.escape(str(metadata.get('snowflake_status', 'Not run')))}</b></div>
   </div>
 
   <div class="tabs">
