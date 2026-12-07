@@ -6,7 +6,7 @@ from pathlib import Path
 
 from src.column_cleaner import remove_unwanted_columns
 from src.config import DATA_DIR
-from src.db import save_pipeline_to_mysql
+from src.db import save_pipeline_to_snowflake
 from src.scd import update_city_scd2
 from src.transforms import build_gold, clean_climate
 from src.validation import REQUIRED_COLUMNS, normalize_columns, validate_record
@@ -63,17 +63,32 @@ def read_json_file(path):
     return data if isinstance(data, list) else [data]
 
 
-def read_source(path):
-    """Read CSV or JSON input."""
-    path = Path(path)
+def read_parquet_file(path):
+    """Read a Parquet file and return rows as dictionaries."""
+    try:
+        import pyarrow.parquet as pq
+    except ImportError as exc:
+        raise ValueError(
+            "Parquet reading requires pyarrow (unavailable or blocked in this environment; works in Docker/Linux)."
+        ) from exc
+    return pq.read_table(path).to_pylist()
 
-    if path.suffix.lower() == ".csv":
+
+def read_source(path):
+    """Read CSV, JSON, or Parquet input."""
+    path = Path(path)
+    suffix = path.suffix.lower()
+
+    if suffix == ".csv":
         return read_csv_file(path)
 
-    if path.suffix.lower() == ".json":
+    if suffix == ".json":
         return read_json_file(path)
 
-    raise ValueError("Only CSV and JSON files are supported.")
+    if suffix == ".parquet":
+        return read_parquet_file(path)
+
+    raise ValueError("Only CSV, JSON, and Parquet files are supported.")
 
 
 def read_csv(folder):
@@ -141,7 +156,8 @@ def run_pipeline(input_file):
     # 2. Save raw data to Bronze
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     bronze_dir = DATA_DIR / "bronze" / f"run_id={run_id}"
-    save_csv(rows, bronze_dir)
+    raw_rows = list(rows)
+    save_csv(raw_rows, bronze_dir)
 
     # 3. Remove unwanted columns (save removed raw columns to Bronze)
     rows, removed_columns = remove_unwanted_columns(rows, bronze_dir)
@@ -171,10 +187,13 @@ def run_pipeline(input_file):
     save_csv(scd_rows, scd_folder)
 
     try:
-        save_pipeline_to_mysql(silver_rows, daily_data, city_data, scd_rows, rejected_rows)
-        mysql_status = "saved"
+        save_pipeline_to_snowflake(
+            silver_rows, daily_data, city_data, scd_rows, rejected_rows,
+            raw_rows=raw_rows, run_id=run_id, file_name=input_file.name,
+        )
+        snowflake_status = "saved"
     except Exception as exc:
-        mysql_status = f"skipped ({exc})"
+        snowflake_status = f"skipped ({exc})"
 
     # 8. Save run information
     result = {
@@ -187,7 +206,7 @@ def run_pipeline(input_file):
         "gold_daily_rows": len(daily_data),
         "gold_city_rows": len(city_data),
         "scd_rows": len(scd_rows),
-        "mysql_status": mysql_status,
+        "snowflake_status": snowflake_status,
     }
 
     metadata_folder = DATA_DIR / "metadata"

@@ -1,0 +1,1073 @@
+[
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-01",
+    "temperature_c": 30.9,
+    "rainfall_mm": 14.5,
+    "humidity_pct": 89.7
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-01",
+    "temperature_c": 26.9,
+    "rainfall_mm": 13.8,
+    "humidity_pct": 75.1
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-01",
+    "temperature_c": 33.2,
+    "rainfall_mm": 2.0,
+    "humidity_pct": 36.5
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-01",
+    "temperature_c": 28.5,
+    "rainfall_mm": 13.4,
+    "humidity_pct": 49.4
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-01",
+    "temperature_c": 30.5,
+    "rainfall_mm": 5.7,
+    "humidity_pct": 83.2
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-02",
+    "temperature_c": 38.1,
+    "rainfall_mm": 7.2,
+    "humidity_pct": 91.9
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-02",
+    "temperature_c": 23.1,
+    "rainfall_mm": 14.6,
+    "humidity_pct": 84.9
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-02",
+    "temperature_c": 24.6,
+    "rainfall_mm": 12.7,
+    "humidity_pct": 66.9
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-02",
+    "temperature_c": 38.2,
+    "rainfall_mm": 3.8,
+    "humidity_pct": 65.8
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-02",
+    "temperature_c": 37.0,
+    "rainfall_mm": 11.5,
+    "humidity_pct": 52.6
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-03",
+    "temperature_c": 23.4,
+    "rainfall_mm": 16.9,
+    "humidity_pct": 62.0
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-03",
+    "temperature_c": 38.9,
+    "rainfall_mm": 2.5,
+    "humidity_pct": 81.3
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-03",
+    "temperature_c": 35.8,
+    "rainfall_mm": 16.6,
+    "humidity_pct": 36.0
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-03",
+    "temperature_c": 28.3,
+    "rainfall_mm": 0.9,
+    "humidity_pct": 77.9
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-03",
+    "temperature_c": 28.0,
+    "rainfall_mm": 17.3,
+    "humidity_pct": 56.4
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-04",
+    "temperature_c": 35.2,
+    "rainfall_mm": 15.6,
+    "humidity_pct": 48.6
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-04",
+    "temperature_c": 31.5,
+    "rainfall_mm": 17.2,
+    "humidity_pct": 65.0
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-04",
+    "temperature_c": 28.1,
+    "rainfall_mm": 4.8,
+    "humidity_pct": 79.8
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-04",
+    "temperature_c": 25.3,
+    "rainfall_mm": 10.9,
+    "humidity_pct": 66.7
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-04",
+    "temperature_c": 31.4,
+    "rainfall_mm": 2.3,
+    "humidity_pct": 72.5
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-05",
+    "temperature_c": 37.6,
+    "rainfall_mm": 5.7,
+    "humidity_pct": 53.9
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-05",
+    "temperature_c": 37.5,
+    "rainfall_mm": 10.4,
+    "humidity_pct": 50.5
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-05",
+    "temperature_c": 22.2,
+    "rainfall_mm": 13.6,
+    "humidity_pct": 54.8
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-05",
+    "temperature_c": 29.9,
+    "rainfall_mm": 4.9,
+    "humidity_pct": 71.1
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-05",
+    "temperature_c": 34.4,
+    "rainfall_mm": 5.6,
+    "humidity_pct": 39.3
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-06",
+    "temperature_c": 38.8,
+    "rainfall_mm": 16.4,
+    "humidity_pct": 36.2
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-06",
+    "temperature_c": 31.6,
+    "rainfall_mm": 12.3,
+    "humidity_pct": 58.0
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-06",
+    "temperature_c": 34.4,
+    "rainfall_mm": 17.3,
+    "humidity_pct": 68.6
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-06",
+    "temperature_c": 28.7,
+    "rainfall_mm": 3.5,
+    "humidity_pct": 49.3
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-06",
+    "temperature_c": 24.6,
+    "rainfall_mm": 2.0,
+    "humidity_pct": 47.1
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-07",
+    "temperature_c": 36.3,
+    "rainfall_mm": 9.7,
+    "humidity_pct": 80.9
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-07",
+    "temperature_c": 37.6,
+    "rainfall_mm": 14.6,
+    "humidity_pct": 37.8
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-07",
+    "temperature_c": 37.7,
+    "rainfall_mm": 1.7,
+    "humidity_pct": 78.9
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-07",
+    "temperature_c": 36.3,
+    "rainfall_mm": 11.8,
+    "humidity_pct": 58.0
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-07",
+    "temperature_c": 23.3,
+    "rainfall_mm": 1.5,
+    "humidity_pct": 71.3
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-08",
+    "temperature_c": 26.1,
+    "rainfall_mm": 9.6,
+    "humidity_pct": 50.1
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-08",
+    "temperature_c": 24.8,
+    "rainfall_mm": 5.3,
+    "humidity_pct": 76.3
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-08",
+    "temperature_c": 30.3,
+    "rainfall_mm": 7.1,
+    "humidity_pct": 62.7
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-08",
+    "temperature_c": 31.4,
+    "rainfall_mm": 9.3,
+    "humidity_pct": 60.4
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-08",
+    "temperature_c": 38.4,
+    "rainfall_mm": 13.5,
+    "humidity_pct": 48.1
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-09",
+    "temperature_c": 27.4,
+    "rainfall_mm": 3.4,
+    "humidity_pct": 55.8
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-09",
+    "temperature_c": 22.5,
+    "rainfall_mm": 13.4,
+    "humidity_pct": 67.4
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-09",
+    "temperature_c": 29.2,
+    "rainfall_mm": 16.1,
+    "humidity_pct": 53.7
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-09",
+    "temperature_c": 31.8,
+    "rainfall_mm": 16.7,
+    "humidity_pct": 66.7
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-09",
+    "temperature_c": 32.4,
+    "rainfall_mm": 6.6,
+    "humidity_pct": 91.9
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-10",
+    "temperature_c": 34.8,
+    "rainfall_mm": 5.5,
+    "humidity_pct": 55.3
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-10",
+    "temperature_c": 32.1,
+    "rainfall_mm": 9.3,
+    "humidity_pct": 64.8
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-10",
+    "temperature_c": 25.3,
+    "rainfall_mm": 10.4,
+    "humidity_pct": 75.1
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-10",
+    "temperature_c": 35.0,
+    "rainfall_mm": 8.1,
+    "humidity_pct": 60.4
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-10",
+    "temperature_c": 30.6,
+    "rainfall_mm": 9.7,
+    "humidity_pct": 62.1
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-11",
+    "temperature_c": 22.2,
+    "rainfall_mm": 4.7,
+    "humidity_pct": 91.3
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-11",
+    "temperature_c": 36.0,
+    "rainfall_mm": 8.4,
+    "humidity_pct": 77.9
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-11",
+    "temperature_c": 25.6,
+    "rainfall_mm": 4.8,
+    "humidity_pct": 64.5
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-11",
+    "temperature_c": 33.9,
+    "rainfall_mm": 0.5,
+    "humidity_pct": 61.9
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-11",
+    "temperature_c": 37.4,
+    "rainfall_mm": 11.0,
+    "humidity_pct": 91.6
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-12",
+    "temperature_c": 23.7,
+    "rainfall_mm": 16.4,
+    "humidity_pct": 82.7
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-12",
+    "temperature_c": 22.4,
+    "rainfall_mm": 9.7,
+    "humidity_pct": 78.3
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-12",
+    "temperature_c": 25.8,
+    "rainfall_mm": 11.7,
+    "humidity_pct": 83.5
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-12",
+    "temperature_c": 35.5,
+    "rainfall_mm": 7.7,
+    "humidity_pct": 38.3
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-12",
+    "temperature_c": 31.2,
+    "rainfall_mm": 3.4,
+    "humidity_pct": 65.7
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-13",
+    "temperature_c": 26.6,
+    "rainfall_mm": 6.3,
+    "humidity_pct": 66.0
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-13",
+    "temperature_c": 35.9,
+    "rainfall_mm": 17.6,
+    "humidity_pct": 58.1
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-13",
+    "temperature_c": 22.1,
+    "rainfall_mm": 13.5,
+    "humidity_pct": 54.3
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-13",
+    "temperature_c": 34.9,
+    "rainfall_mm": 15.0,
+    "humidity_pct": 36.9
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-13",
+    "temperature_c": 34.4,
+    "rainfall_mm": 5.1,
+    "humidity_pct": 53.3
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-14",
+    "temperature_c": 27.7,
+    "rainfall_mm": 9.7,
+    "humidity_pct": 48.9
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-14",
+    "temperature_c": 30.4,
+    "rainfall_mm": 5.1,
+    "humidity_pct": 42.1
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-14",
+    "temperature_c": 26.2,
+    "rainfall_mm": 12.3,
+    "humidity_pct": 52.7
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-14",
+    "temperature_c": 25.4,
+    "rainfall_mm": 6.6,
+    "humidity_pct": 47.2
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-14",
+    "temperature_c": 38.7,
+    "rainfall_mm": 14.2,
+    "humidity_pct": 43.6
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-15",
+    "temperature_c": 27.0,
+    "rainfall_mm": 7.8,
+    "humidity_pct": 65.1
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-15",
+    "temperature_c": 28.6,
+    "rainfall_mm": 9.4,
+    "humidity_pct": 78.3
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-15",
+    "temperature_c": 24.6,
+    "rainfall_mm": 10.1,
+    "humidity_pct": 44.4
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-15",
+    "temperature_c": 31.1,
+    "rainfall_mm": 5.7,
+    "humidity_pct": 80.8
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-15",
+    "temperature_c": 37.0,
+    "rainfall_mm": 17.2,
+    "humidity_pct": 58.2
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-16",
+    "temperature_c": 32.5,
+    "rainfall_mm": 3.0,
+    "humidity_pct": 75.6
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-16",
+    "temperature_c": 35.2,
+    "rainfall_mm": 7.7,
+    "humidity_pct": 53.3
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-16",
+    "temperature_c": 34.9,
+    "rainfall_mm": 13.5,
+    "humidity_pct": 80.6
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-16",
+    "temperature_c": 26.9,
+    "rainfall_mm": 4.4,
+    "humidity_pct": 49.3
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-16",
+    "temperature_c": 25.2,
+    "rainfall_mm": 0.1,
+    "humidity_pct": 42.0
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-17",
+    "temperature_c": 30.4,
+    "rainfall_mm": 7.7,
+    "humidity_pct": 85.7
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-17",
+    "temperature_c": 28.4,
+    "rainfall_mm": 3.1,
+    "humidity_pct": 88.1
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-17",
+    "temperature_c": 23.2,
+    "rainfall_mm": 6.1,
+    "humidity_pct": 78.5
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-17",
+    "temperature_c": 27.5,
+    "rainfall_mm": 17.4,
+    "humidity_pct": 77.4
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-17",
+    "temperature_c": 27.2,
+    "rainfall_mm": 15.5,
+    "humidity_pct": 87.5
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-18",
+    "temperature_c": 30.7,
+    "rainfall_mm": 2.6,
+    "humidity_pct": 40.9
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-18",
+    "temperature_c": 35.9,
+    "rainfall_mm": 16.0,
+    "humidity_pct": 72.3
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-18",
+    "temperature_c": 35.2,
+    "rainfall_mm": 14.3,
+    "humidity_pct": 48.5
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-18",
+    "temperature_c": 25.6,
+    "rainfall_mm": 15.6,
+    "humidity_pct": 82.8
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-18",
+    "temperature_c": 29.4,
+    "rainfall_mm": 4.9,
+    "humidity_pct": 39.5
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-19",
+    "temperature_c": 28.9,
+    "rainfall_mm": 16.4,
+    "humidity_pct": 46.6
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-19",
+    "temperature_c": 27.4,
+    "rainfall_mm": 0.6,
+    "humidity_pct": 67.4
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-19",
+    "temperature_c": 23.0,
+    "rainfall_mm": 12.1,
+    "humidity_pct": 63.0
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-19",
+    "temperature_c": 29.2,
+    "rainfall_mm": 4.7,
+    "humidity_pct": 52.2
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-19",
+    "temperature_c": 37.2,
+    "rainfall_mm": 16.9,
+    "humidity_pct": 77.9
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-20",
+    "temperature_c": 25.6,
+    "rainfall_mm": 3.7,
+    "humidity_pct": 55.7
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-20",
+    "temperature_c": 36.9,
+    "rainfall_mm": 17.0,
+    "humidity_pct": 48.1
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-20",
+    "temperature_c": 32.8,
+    "rainfall_mm": 6.8,
+    "humidity_pct": 61.0
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-20",
+    "temperature_c": 25.4,
+    "rainfall_mm": 13.0,
+    "humidity_pct": 79.6
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-20",
+    "temperature_c": 38.0,
+    "rainfall_mm": 8.7,
+    "humidity_pct": 60.2
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-21",
+    "temperature_c": 33.0,
+    "rainfall_mm": 2.4,
+    "humidity_pct": 85.1
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-21",
+    "temperature_c": 35.1,
+    "rainfall_mm": 4.1,
+    "humidity_pct": 57.9
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-21",
+    "temperature_c": 30.3,
+    "rainfall_mm": 15.3,
+    "humidity_pct": 74.5
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-21",
+    "temperature_c": 26.1,
+    "rainfall_mm": 17.1,
+    "humidity_pct": 88.0
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-21",
+    "temperature_c": 36.6,
+    "rainfall_mm": 8.9,
+    "humidity_pct": 62.0
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-22",
+    "temperature_c": 28.9,
+    "rainfall_mm": 17.6,
+    "humidity_pct": 62.4
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-22",
+    "temperature_c": 38.3,
+    "rainfall_mm": 3.3,
+    "humidity_pct": 36.7
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-22",
+    "temperature_c": 30.0,
+    "rainfall_mm": 3.6,
+    "humidity_pct": 49.6
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-22",
+    "temperature_c": 22.6,
+    "rainfall_mm": 2.2,
+    "humidity_pct": 60.1
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-22",
+    "temperature_c": 23.5,
+    "rainfall_mm": 5.3,
+    "humidity_pct": 69.9
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-23",
+    "temperature_c": 26.4,
+    "rainfall_mm": 5.6,
+    "humidity_pct": 56.6
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-23",
+    "temperature_c": 26.5,
+    "rainfall_mm": 10.1,
+    "humidity_pct": 79.3
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-23",
+    "temperature_c": 22.5,
+    "rainfall_mm": 9.7,
+    "humidity_pct": 65.5
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-23",
+    "temperature_c": 37.6,
+    "rainfall_mm": 12.7,
+    "humidity_pct": 50.7
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-23",
+    "temperature_c": 32.5,
+    "rainfall_mm": 16.2,
+    "humidity_pct": 89.2
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-24",
+    "temperature_c": 35.0,
+    "rainfall_mm": 1.9,
+    "humidity_pct": 56.2
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-24",
+    "temperature_c": 30.1,
+    "rainfall_mm": 5.9,
+    "humidity_pct": 78.2
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-24",
+    "temperature_c": 30.4,
+    "rainfall_mm": 17.6,
+    "humidity_pct": 35.4
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-24",
+    "temperature_c": 35.7,
+    "rainfall_mm": 2.0,
+    "humidity_pct": 64.6
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-24",
+    "temperature_c": 24.5,
+    "rainfall_mm": 6.9,
+    "humidity_pct": 69.8
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-25",
+    "temperature_c": 38.3,
+    "rainfall_mm": 0.7,
+    "humidity_pct": 57.3
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-25",
+    "temperature_c": 23.9,
+    "rainfall_mm": 13.4,
+    "humidity_pct": 43.2
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-25",
+    "temperature_c": 25.3,
+    "rainfall_mm": 14.6,
+    "humidity_pct": 37.7
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-25",
+    "temperature_c": 37.1,
+    "rainfall_mm": 4.8,
+    "humidity_pct": 91.8
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-25",
+    "temperature_c": 23.8,
+    "rainfall_mm": 1.7,
+    "humidity_pct": 62.1
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-26",
+    "temperature_c": 27.3,
+    "rainfall_mm": 11.6,
+    "humidity_pct": 52.3
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-26",
+    "temperature_c": 27.6,
+    "rainfall_mm": 0.3,
+    "humidity_pct": 40.0
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-26",
+    "temperature_c": 22.1,
+    "rainfall_mm": 8.3,
+    "humidity_pct": 84.9
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-26",
+    "temperature_c": 31.1,
+    "rainfall_mm": 5.8,
+    "humidity_pct": 61.2
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-26",
+    "temperature_c": 35.0,
+    "rainfall_mm": 15.7,
+    "humidity_pct": 40.3
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-27",
+    "temperature_c": 33.0,
+    "rainfall_mm": 5.3,
+    "humidity_pct": 88.0
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-27",
+    "temperature_c": 34.3,
+    "rainfall_mm": 10.6,
+    "humidity_pct": 73.0
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-27",
+    "temperature_c": 35.0,
+    "rainfall_mm": 1.3,
+    "humidity_pct": 53.4
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-27",
+    "temperature_c": 22.7,
+    "rainfall_mm": 2.8,
+    "humidity_pct": 87.9
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-27",
+    "temperature_c": 31.7,
+    "rainfall_mm": 3.6,
+    "humidity_pct": 51.8
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-28",
+    "temperature_c": 29.1,
+    "rainfall_mm": 1.5,
+    "humidity_pct": 81.4
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-28",
+    "temperature_c": 28.5,
+    "rainfall_mm": 1.0,
+    "humidity_pct": 64.3
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-28",
+    "temperature_c": 29.0,
+    "rainfall_mm": 13.7,
+    "humidity_pct": 50.0
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-28",
+    "temperature_c": 26.1,
+    "rainfall_mm": 9.0,
+    "humidity_pct": 58.1
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-28",
+    "temperature_c": 24.2,
+    "rainfall_mm": 13.2,
+    "humidity_pct": 84.4
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-29",
+    "temperature_c": 36.1,
+    "rainfall_mm": 11.8,
+    "humidity_pct": 61.8
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-29",
+    "temperature_c": 35.4,
+    "rainfall_mm": 3.8,
+    "humidity_pct": 40.6
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-29",
+    "temperature_c": 25.5,
+    "rainfall_mm": 9.6,
+    "humidity_pct": 46.9
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-29",
+    "temperature_c": 29.4,
+    "rainfall_mm": 14.6,
+    "humidity_pct": 70.2
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-29",
+    "temperature_c": 25.4,
+    "rainfall_mm": 2.2,
+    "humidity_pct": 35.3
+  },
+  {
+    "city": "Chennai",
+    "observation_date": "2026-01-30",
+    "temperature_c": 22.9,
+    "rainfall_mm": 4.7,
+    "humidity_pct": 75.6
+  },
+  {
+    "city": "Coimbatore",
+    "observation_date": "2026-01-30",
+    "temperature_c": 36.1,
+    "rainfall_mm": 7.0,
+    "humidity_pct": 37.6
+  },
+  {
+    "city": "Bengaluru",
+    "observation_date": "2026-01-30",
+    "temperature_c": 31.5,
+    "rainfall_mm": 17.1,
+    "humidity_pct": 35.9
+  },
+  {
+    "city": "Hyderabad",
+    "observation_date": "2026-01-30",
+    "temperature_c": 32.7,
+    "rainfall_mm": 18.0,
+    "humidity_pct": 53.5
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-30",
+    "temperature_c": 32.1,
+    "rainfall_mm": 14.6,
+    "humidity_pct": 73.0
+  },
+  {
+    "city": null,
+    "observation_date": "not-a-date",
+    "temperature_c": 120.0,
+    "rainfall_mm": -1.0,
+    "humidity_pct": 140.0
+  },
+  {
+    "city": "Kochi",
+    "observation_date": "2026-01-30",
+    "temperature_c": 32.1,
+    "rainfall_mm": 14.6,
+    "humidity_pct": 73.0
+  },
+  {
+    "city": null,
+    "observation_date": "not-a-date",
+    "temperature_c": 120.0,
+    "rainfall_mm": -1.0,
+    "humidity_pct": 140.0
+  }
+]

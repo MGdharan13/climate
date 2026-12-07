@@ -1,56 +1,95 @@
+import json
 import os
-import pymysql
+from pathlib import Path
+from src.analytics import get_sql_analytics
 
-MYSQL_HOST = os.getenv("MYSQL_HOST", "localhost")
-MYSQL_PORT = int(os.getenv("MYSQL_PORT", "3306"))
-MYSQL_USER = os.getenv("MYSQL_USER", "root")
-MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD", "root")
-MYSQL_DB = os.getenv("MYSQL_DB", "climate")
+SNOWFLAKE_ACCOUNT = os.getenv("SNOWFLAKE_ACCOUNT", "YWSCPYV-UQ85402")
+SNOWFLAKE_USER = os.getenv("SNOWFLAKE_USER", "MGDHARAN7@GMAIL.COM")
+SNOWFLAKE_PASSWORD = os.getenv("SNOWFLAKE_PASSWORD", "")
+SNOWFLAKE_PASSCODE = os.getenv("SNOWFLAKE_PASSCODE", "")
+SNOWFLAKE_AUTHENTICATOR = os.getenv("SNOWFLAKE_AUTHENTICATOR", "externalbrowser")
+SNOWFLAKE_WAREHOUSE = os.getenv("SNOWFLAKE_WAREHOUSE", "COMPUTE_WH")
+SNOWFLAKE_DATABASE = os.getenv("SNOWFLAKE_DATABASE", "CLIMATE")
+SNOWFLAKE_SCHEMA = os.getenv("SNOWFLAKE_SCHEMA", "PUBLIC")
+SNOWFLAKE_ROLE = os.getenv("SNOWFLAKE_ROLE", "ACCOUNTADMIN")
 
 
 def get_connection():
-    """Connect to MySQL and ensure the climate database exists."""
-    conn = pymysql.connect(
-        host=MYSQL_HOST,
-        port=MYSQL_PORT,
-        user=MYSQL_USER,
-        password=MYSQL_PASSWORD,
-        autocommit=True,
-    )
+    """Connect to Snowflake and ensure the climate database and schema exist."""
+    if not (SNOWFLAKE_ACCOUNT and SNOWFLAKE_USER):
+        raise ValueError("Set SNOWFLAKE_ACCOUNT and SNOWFLAKE_USER.")
+
+    import snowflake.connector
+
+    kwargs = {
+        "account": SNOWFLAKE_ACCOUNT,
+        "user": SNOWFLAKE_USER,
+    }
+    if SNOWFLAKE_PASSWORD:
+        kwargs["password"] = SNOWFLAKE_PASSWORD
+        if SNOWFLAKE_PASSCODE:
+            kwargs["passcode"] = SNOWFLAKE_PASSCODE
+    else:
+        kwargs["authenticator"] = SNOWFLAKE_AUTHENTICATOR
+    if SNOWFLAKE_WAREHOUSE:
+        kwargs["warehouse"] = SNOWFLAKE_WAREHOUSE
+    if SNOWFLAKE_ROLE:
+        kwargs["role"] = SNOWFLAKE_ROLE
+
+    conn = snowflake.connector.connect(**kwargs)
     with conn.cursor() as cur:
-        cur.execute(f"CREATE DATABASE IF NOT EXISTS `{MYSQL_DB}`")
-    conn.select_db(MYSQL_DB)
+        try:
+            cur.execute(f"USE DATABASE {SNOWFLAKE_DATABASE}")
+        except Exception:
+            cur.execute(f"CREATE DATABASE IF NOT EXISTS {SNOWFLAKE_DATABASE}")
+            cur.execute(f"USE DATABASE {SNOWFLAKE_DATABASE}")
+        try:
+            cur.execute(f"USE SCHEMA {SNOWFLAKE_SCHEMA}")
+        except Exception:
+            cur.execute(f"CREATE SCHEMA IF NOT EXISTS {SNOWFLAKE_SCHEMA}")
+            cur.execute(f"USE SCHEMA {SNOWFLAKE_SCHEMA}")
     return conn
 
 
 def _create_tables(cur):
     cur.execute("""
+        CREATE TABLE IF NOT EXISTS bronze_user_uploads (
+            upload_id NUMBER AUTOINCREMENT,
+            file_name VARCHAR(255),
+            file_type VARCHAR(50),
+            upload_status VARCHAR(20) DEFAULT 'PENDING',
+            upload_time TIMESTAMP_NTZ DEFAULT CURRENT_TIMESTAMP(),
+            record_count NUMBER DEFAULT 0,
+            raw_data VARIANT
+        )
+    """)
+    cur.execute("""
         CREATE TABLE IF NOT EXISTS silver_climate (
             city VARCHAR(100),
             observation_date DATE,
-            temperature_c DOUBLE,
-            rainfall_mm DOUBLE,
-            humidity_pct DOUBLE NULL
+            temperature_c FLOAT,
+            rainfall_mm FLOAT,
+            humidity_pct FLOAT
         )
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS gold_daily_climate (
             city VARCHAR(100),
             observation_date DATE,
-            avg_temperature_c DOUBLE,
-            min_temperature_c DOUBLE,
-            max_temperature_c DOUBLE,
-            total_rainfall_mm DOUBLE,
-            avg_humidity_pct DOUBLE NULL,
+            avg_temperature_c FLOAT,
+            min_temperature_c FLOAT,
+            max_temperature_c FLOAT,
+            total_rainfall_mm FLOAT,
+            avg_humidity_pct FLOAT,
             observation_count INT
         )
     """)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS gold_city_summary (
             city VARCHAR(100),
-            mean_temperature_c DOUBLE,
-            total_rainfall_mm DOUBLE,
-            mean_humidity_pct DOUBLE NULL,
+            mean_temperature_c FLOAT,
+            total_rainfall_mm FLOAT,
+            mean_humidity_pct FLOAT,
             days_observed INT
         )
     """)
@@ -58,8 +97,8 @@ def _create_tables(cur):
         CREATE TABLE IF NOT EXISTS gold_dim_city_scd2 (
             city VARCHAR(100),
             climate_band VARCHAR(20),
-            mean_temperature_c DOUBLE,
-            total_rainfall_mm DOUBLE,
+            mean_temperature_c FLOAT,
+            total_rainfall_mm FLOAT,
             effective_from VARCHAR(40),
             effective_to VARCHAR(40),
             is_current VARCHAR(10)
@@ -72,27 +111,100 @@ def _create_tables(cur):
             temperature_c VARCHAR(50),
             rainfall_mm VARCHAR(50),
             humidity_pct VARCHAR(50),
-            rejection_reason TEXT
+            rejection_reason STRING
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS analytics_queries (
+            query_id INT,
+            title VARCHAR(200),
+            sql_text STRING
         )
     """)
 
 
+def _create_views(cur):
+    cur.execute("""
+        CREATE OR REPLACE VIEW V_CLIMATE_INSIGHTS AS
+        SELECT
+            s.city,
+            s.mean_temperature_c,
+            s.total_rainfall_mm,
+            s.mean_humidity_pct,
+            s.days_observed,
+            d.climate_band
+        FROM gold_city_summary s
+        LEFT JOIN gold_dim_city_scd2 d
+            ON s.city = d.city AND d.is_current = 'True'
+    """)
+    cur.execute("""
+        CREATE OR REPLACE VIEW V_MOVING_7D_TEMP AS
+        SELECT
+            city,
+            observation_date,
+            avg_temperature_c,
+            ROUND(AVG(avg_temperature_c) OVER (
+                PARTITION BY city ORDER BY observation_date
+                ROWS BETWEEN 6 PRECEDING AND CURRENT ROW
+            ), 2) AS moving_7d_avg_temp_c
+        FROM gold_daily_climate
+    """)
+    cur.execute("""
+        CREATE OR REPLACE VIEW V_CITY_RAINFALL_RANK AS
+        SELECT
+            city,
+            mean_temperature_c,
+            total_rainfall_mm,
+            RANK() OVER (ORDER BY mean_temperature_c DESC) AS heat_rank,
+            ROUND(RATIO_TO_REPORT(total_rainfall_mm) OVER () * 100, 2) AS rainfall_share_pct
+        FROM gold_city_summary
+    """)
+    cur.execute("""
+        CREATE OR REPLACE VIEW V_HOTTEST_DAY_PER_CITY AS
+        SELECT
+            city,
+            observation_date,
+            max_temperature_c,
+            total_rainfall_mm
+        FROM gold_daily_climate
+        QUALIFY ROW_NUMBER() OVER (PARTITION BY city ORDER BY max_temperature_c DESC) = 1
+    """)
+
+
 def _replace_rows(cur, table: str, cols: list[str], rows: list[dict]):
-    cur.execute(f"TRUNCATE TABLE `{table}`")
+    cur.execute(f"TRUNCATE TABLE IF EXISTS {table}")
     if not rows:
         return
     placeholders = ", ".join(["%s"] * len(cols))
-    col_list = ", ".join(f"`{c}`" for c in cols)
+    col_list = ", ".join(cols)
     values = [tuple(row.get(c) for c in cols) for row in rows]
-    cur.executemany(f"INSERT INTO `{table}` ({col_list}) VALUES ({placeholders})", values)
+    cur.executemany(f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})", values)
 
 
-def save_pipeline_to_mysql(silver, daily, summary, scd_rows, rejected):
-    """Save all pipeline outputs into the MySQL climate database."""
+def save_pipeline_to_snowflake(
+    silver,
+    daily,
+    summary,
+    scd_rows,
+    rejected,
+    raw_rows=None,
+    run_id="",
+    file_name="",
+):
+    """Save raw uploads, pipeline tables, SQL queries, and analytics views into Snowflake."""
     conn = get_connection()
     try:
         with conn.cursor() as cur:
             _create_tables(cur)
+
+            if raw_rows:
+                file_type = Path(file_name).suffix.lstrip(".").upper() or "UNKNOWN"
+                cur.execute(
+                    "INSERT INTO bronze_user_uploads (file_name, file_type, upload_status, record_count, raw_data) "
+                    "SELECT %s, %s, %s, %s, PARSE_JSON(%s)",
+                    (file_name, file_type, "PROCESSED", len(raw_rows), json.dumps(raw_rows, default=str)),
+                )
+
             _replace_rows(
                 cur, "silver_climate",
                 ["city", "observation_date", "temperature_c", "rainfall_mm", "humidity_pct"],
@@ -121,6 +233,13 @@ def save_pipeline_to_mysql(silver, daily, summary, scd_rows, rejected):
                  "humidity_pct", "rejection_reason"],
                 rejected,
             )
+
+            queries = [
+                {"query_id": idx + 1, "title": q["title"], "sql_text": q["sql"]}
+                for idx, q in enumerate(get_sql_analytics(silver, daily, summary, scd_rows, rejected))
+            ]
+            _replace_rows(cur, "analytics_queries", ["query_id", "title", "sql_text"], queries)
+            _create_views(cur)
+        conn.commit()
     finally:
         conn.close()
-
