@@ -30,11 +30,19 @@ def get_connection():
         if SNOWFLAKE_PASSCODE:
             kwargs["passcode"] = SNOWFLAKE_PASSCODE
     else:
+        if SNOWFLAKE_AUTHENTICATOR == "externalbrowser" and (
+            os.getenv("RENDER")
+            or os.getenv("CI")
+            or (os.name != "nt" and not os.getenv("DISPLAY") and not os.getenv("WAYLAND_DISPLAY"))
+        ):
+            raise ValueError("externalbrowser auth unavailable on headless server; set SNOWFLAKE_PASSWORD.")
         kwargs["authenticator"] = SNOWFLAKE_AUTHENTICATOR
     if SNOWFLAKE_WAREHOUSE:
         kwargs["warehouse"] = SNOWFLAKE_WAREHOUSE
     if SNOWFLAKE_ROLE:
         kwargs["role"] = SNOWFLAKE_ROLE
+    kwargs["login_timeout"] = int(os.getenv("SNOWFLAKE_LOGIN_TIMEOUT", "15"))
+    kwargs["network_timeout"] = int(os.getenv("SNOWFLAKE_NETWORK_TIMEOUT", "15"))
 
     conn = snowflake.connector.connect(**kwargs)
     with conn.cursor() as cur:
