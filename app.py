@@ -1,7 +1,7 @@
 import html
 import json
 import os
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -167,6 +167,7 @@ def render_page(message="", page=1):
   .hero p {{ margin: 4px 0 0; color: #cbd5e1; font-size: 14px; }}
   .badge {{ background: rgba(255,255,255,0.16); padding: 6px 12px; border-radius: 999px; font-size: 13px; }}
   .notice {{ background: #dcfce7; color: #166534; padding: 12px 16px; border-radius: 10px; margin-top: 16px; font-weight: 500; }}
+  .notice.error {{ background: #fee2e2; color: #991b1b; }}
   .actions {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin: 16px 0; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; justify-content: space-between; }}
   .upload-box {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }}
   button, .btn-link {{ background: var(--teal); color: #fff; border: none; padding: 9px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; text-decoration: none; display: inline-block; }}
@@ -227,12 +228,13 @@ def render_page(message="", page=1):
   </div>
 
   {notice}
+  <div id="upload-status" class="notice error" style="display:none;"></div>
 
   <div class="actions">
     <form action="/sample" method="POST" style="margin:0;"><button type="submit">Run Sample Data</button></form>
     <div class="upload-box">
       <input type="file" id="file" accept=".csv,.json,.parquet">
-      <button type="button" onclick="upload()">Upload &amp; Run</button>
+      <button type="button" id="upload-btn" onclick="upload()">Upload &amp; Run</button>
     </div>
   </div>
 
@@ -289,15 +291,37 @@ function showTab(id, btn) {{
   btn.classList.add('active');
 }}
 
+function showUploadError(msg) {{
+  const box = document.getElementById("upload-status");
+  box.textContent = msg || "Upload failed.";
+  box.style.display = "block";
+}}
+
 async function upload() {{
+  const box = document.getElementById("upload-status");
+  box.style.display = "none";
   const file = document.getElementById("file").files[0];
-  if (!file) return alert("Select a CSV, JSON, or Parquet file first.");
-  const response = await fetch("/upload?filename=" + encodeURIComponent(file.name), {{
-    method: "POST",
-    body: file
-  }});
-  if (response.ok) location.href = "/?msg=Pipeline+completed";
-  else alert(await response.text());
+  if (!file) return showUploadError("Select a CSV, JSON, or Parquet file first.");
+  const btn = document.getElementById("upload-btn");
+  btn.disabled = true;
+  btn.textContent = "Running...";
+  try {{
+    const response = await fetch("/upload?filename=" + encodeURIComponent(file.name), {{
+      method: "POST",
+      body: file
+    }});
+    if (response.ok) {{
+      location.href = "/?msg=Pipeline+completed";
+      return;
+    }}
+    const text = (await response.text()).trim();
+    showUploadError(text || ("Upload failed (HTTP " + response.status + ")."));
+  }} catch (err) {{
+    showUploadError("Upload failed: " + (err && err.message ? err.message : "Network error"));
+  }} finally {{
+    btn.disabled = false;
+    btn.textContent = "Upload & Run";
+  }}
 }}
 </script>
 </body>
@@ -315,6 +339,9 @@ class AppHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         query = urlparse(self.path)
+        if query.path == "/health":
+            self.send_page("OK", 200)
+            return
         if query.path != "/":
             self.send_page("Page not found", 404)
             return
@@ -361,4 +388,4 @@ class AppHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print(f"Open http://{HOST}:{PORT}")
-    HTTPServer((HOST, PORT), AppHandler).serve_forever()
+    ThreadingHTTPServer((HOST, PORT), AppHandler).serve_forever()
