@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 from scripts.generate_sample_data import generate
 from src.analytics import get_sql_analytics
+from src.assistant import ask_dataset_assistant
 from src.config import DATA_DIR
 from src.pipeline import read_csv, run_pipeline
 
@@ -150,6 +151,9 @@ def render_page(message="", page=1):
 
     notice = f"<div class='notice'>{html.escape(message)}</div>" if message else ""
     run_badge = f"Last run: {html.escape(metadata.get('input_file', 'None'))}" if metadata else "No runs yet"
+    sf_status = str(metadata.get("snowflake_status", "Not run"))
+    sf_ok = sf_status.lower() == "saved"
+    assistant_ready = bool(silver)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -158,135 +162,300 @@ def render_page(message="", page=1):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Climate Data Lakehouse</title>
 <style>
-  :root {{ --ink: #0f172a; --muted: #64748b; --teal: #0f766e; --bg: #f1f5f9; --card: #ffffff; --border: #e2e8f0; }}
-  * {{ box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }}
+  :root {{
+    --ink: #0f172a;
+    --muted: #64748b;
+    --teal: #0d9488;
+    --teal-dark: #0f766e;
+    --navy: #0f172a;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --soft: #f8fafc;
+  }}
+  * {{ box-sizing: border-box; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }}
   body {{ margin: 0; background: var(--bg); color: var(--ink); }}
-  .wrap {{ max-width: 1140px; margin: 24px auto; padding: 0 18px; }}
-  .hero {{ background: linear-gradient(115deg, #0f2942, #0f766e); color: #fff; padding: 24px 28px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }}
-  .hero h1 {{ margin: 0; font-size: 26px; }}
-  .hero p {{ margin: 4px 0 0; color: #cbd5e1; font-size: 14px; }}
-  .badge {{ background: rgba(255,255,255,0.16); padding: 6px 12px; border-radius: 999px; font-size: 13px; }}
-  .notice {{ background: #dcfce7; color: #166534; padding: 12px 16px; border-radius: 10px; margin-top: 16px; font-weight: 500; }}
-  .notice.error {{ background: #fee2e2; color: #991b1b; }}
-  .actions {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin: 16px 0; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; justify-content: space-between; }}
-  .upload-box {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }}
-  button, .btn-link {{ background: var(--teal); color: #fff; border: none; padding: 9px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 14px; text-decoration: none; display: inline-block; }}
-  button:hover, .btn-link:hover {{ opacity: 0.92; }}
-  .btn-disabled {{ background: #cbd5e1; color: #64748b; padding: 9px 16px; border-radius: 8px; font-weight: 600; font-size: 14px; }}
-  .stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 18px; }}
-  .stat {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }}
-  .stat span {{ font-size: 13px; color: var(--muted); }}
-  .stat b {{ display: block; font-size: 26px; margin-top: 4px; color: var(--ink); }}
-  .tabs {{ display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }}
-  .tab {{ background: var(--card); color: var(--muted); border: 1px solid var(--border); }}
-  .tab.active {{ background: var(--teal); color: #fff; border-color: var(--teal); }}
+  .app-shell {{ display: grid; grid-template-columns: 270px 1fr; min-height: 100vh; }}
+  .sidebar {{
+    background: linear-gradient(180deg, #0f172a 0%, #132a3e 100%);
+    color: #e2e8f0;
+    padding: 22px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    border-right: 1px solid #1e293b;
+  }}
+  .brand {{ display: flex; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,0.1); }}
+  .brand-icon {{ width: 38px; height: 38px; border-radius: 10px; background: rgba(20,184,166,0.2); display: grid; place-items: center; font-size: 20px; }}
+  .brand h1 {{ margin: 0; font-size: 16px; color: #fff; line-height: 1.2; }}
+  .brand p {{ margin: 2px 0 0; font-size: 11.5px; color: #94a3b8; }}
+  .side-section {{ display: flex; flex-direction: column; gap: 8px; }}
+  .side-label {{ font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; font-weight: 700; margin-bottom: 2px; }}
+  .nav-btn {{
+    width: 100%; text-align: left; background: transparent; color: #cbd5e1;
+    border: 1px solid transparent; padding: 10px 12px; border-radius: 9px;
+    font-size: 13.5px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px;
+  }}
+  .nav-btn:hover {{ background: rgba(255,255,255,0.08); color: #fff; opacity: 1; }}
+  .nav-btn.active {{ background: rgba(13,148,136,0.25); border-color: rgba(45,212,191,0.4); color: #fff; }}
+  .side-card {{
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }}
+  .file-drop {{
+    border: 1px dashed rgba(148,163,184,0.45);
+    border-radius: 8px;
+    padding: 10px;
+    background: rgba(15,23,42,0.4);
+    font-size: 12px;
+  }}
+  .file-drop input[type="file"] {{ width: 100%; color: #cbd5e1; font-size: 12px; }}
+  .main {{ padding: 22px 26px; max-width: 1480px; width: 100%; }}
+  .topbar {{
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    margin-bottom: 18px;
+  }}
+  .topbar-title h2 {{ margin: 0; font-size: 21px; color: var(--ink); }}
+  .topbar-title p {{ margin: 3px 0 0; font-size: 13px; color: var(--muted); }}
+  .pill-row {{ display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }}
+  .badge {{ background: #fff; border: 1px solid var(--border); color: var(--ink); padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }}
+  .badge.ok {{ background: #dcfce7; border-color: #bbf7d0; color: #166534; }}
+  .badge.warn {{ background: #fef3c7; border-color: #fde68a; color: #92400e; }}
+  .notice {{ background: #dcfce7; border: 1px solid #bbf7d0; color: #166534; padding: 11px 15px; border-radius: 10px; margin-bottom: 16px; font-weight: 500; font-size: 13.5px; }}
+  .notice.error {{ background: #fee2e2; border-color: #fecaca; color: #991b1b; }}
+  button, .btn-link {{
+    background: var(--teal); color: #fff; border: none; padding: 9px 15px;
+    border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13.5px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }}
+  button:hover, .btn-link:hover {{ background: var(--teal-dark); }}
+  button:disabled {{ opacity: 0.55; cursor: not-allowed; }}
+  .btn-secondary {{ background: #1e293b; border: 1px solid #334155; color: #f8fafc; width: 100%; }}
+  .btn-secondary:hover {{ background: #334155; }}
+  .btn-full {{ width: 100%; }}
+  .btn-disabled {{ background: #e2e8f0; color: #94a3b8; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; }}
+  .stats {{ display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }}
+  .stat {{
+    background: var(--card); border: 1px solid var(--border); border-top: 3px solid var(--teal);
+    border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  }}
+  .stat.warn {{ border-top-color: #ea580c; }}
+  .stat.info {{ border-top-color: #0284c7; }}
+  .stat span {{ font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }}
+  .stat b {{ display: block; font-size: 24px; margin-top: 6px; color: var(--ink); font-variant-numeric: tabular-nums; }}
+  .workspace {{ display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 18px; align-items: start; }}
   .panel {{ display: none; }}
   .panel.active {{ display: block; }}
-  .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 18px; }}
-  .card h2 {{ margin: 0 0 14px; font-size: 18px; color: #0f2942; }}
-  .query-card {{ border-top: 1px solid var(--border); padding-top: 16px; margin-top: 16px; }}
-  .query-card:first-of-type {{ border-top: none; padding-top: 0; margin-top: 0; }}
-  .query-card h3 {{ margin: 0 0 8px; font-size: 15px; }}
-  details summary {{ cursor: pointer; color: var(--teal); font-weight: 600; font-size: 13px; margin-bottom: 8px; }}
-  pre {{ background: #f8fafc; border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; margin: 6px 0 12px; }}
-  .table-wrap {{ overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; max-height: 420px; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 13.5px; }}
-  th, td {{ padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }}
-  th {{ background: #f8fafc; color: #334155; position: sticky; top: 0; font-weight: 600; }}
+  .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }}
+  .card-head {{ display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }}
+  .card h2 {{ margin: 0; font-size: 16.5px; color: #0f172a; }}
+  .analytics-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }}
+  .query-card {{ border: 1px solid var(--border); background: var(--soft); border-radius: 10px; padding: 14px; }}
+  .query-card h3 {{ margin: 0 0 8px; font-size: 14.5px; color: #0f172a; }}
+  details summary {{ cursor: pointer; color: var(--teal-dark); font-weight: 600; font-size: 12.5px; margin-bottom: 8px; }}
+  pre {{ background: #fff; border: 1px solid var(--border); padding: 10px; border-radius: 8px; overflow-x: auto; font-size: 12px; margin: 6px 0 10px; }}
+  .table-wrap {{ overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; max-height: 380px; background: #fff; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }}
+  th, td {{ padding: 8px 11px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }}
+  th {{ background: #f8fafc; color: #334155; position: sticky; top: 0; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }}
   tbody tr:nth-child(even) {{ background: #f8fafc; }}
-  .pager {{ display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }}
-  .page-info {{ font-size: 14px; color: var(--muted); }}
+  .pager {{ display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }}
+  .page-info {{ font-size: 13px; color: var(--muted); }}
   .go-form {{ display: flex; gap: 6px; align-items: center; margin: 0; }}
-  .go-form input {{ width: 78px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }}
-  .empty {{ color: var(--muted); font-size: 14px; margin: 8px 0; }}
-  .chart {{ background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }}
-  .bar-row {{ display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }}
-  .bar-label {{ width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #334155; }}
-  .bar-track {{ flex: 1; background: #e2e8f0; height: 14px; border-radius: 7px; overflow: hidden; }}
-  .bar-fill {{ height: 100%; background: linear-gradient(90deg, #0f766e, #14b8a6); border-radius: 7px; }}
-  .bar-val {{ width: 75px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }}
-  .col-chart {{ display: flex; gap: 10px; align-items: flex-end; height: 150px; overflow-x: auto; }}
-  .col-item {{ flex: 1; min-width: 54px; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }}
+  .go-form input {{ width: 70px; padding: 7px; border: 1px solid var(--border); border-radius: 8px; }}
+  .empty {{ color: var(--muted); font-size: 13.5px; margin: 8px 0; }}
+  .chart {{ background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }}
+  .bar-row {{ display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 12.5px; }}
+  .bar-label {{ width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #334155; }}
+  .bar-track {{ flex: 1; background: #e2e8f0; height: 12px; border-radius: 6px; overflow: hidden; }}
+  .bar-fill {{ height: 100%; background: linear-gradient(90deg, #0d9488, #2dd4bf); border-radius: 6px; }}
+  .bar-val {{ width: 68px; text-align: right; color: var(--muted); }}
+  .col-chart {{ display: flex; gap: 8px; align-items: flex-end; height: 140px; overflow-x: auto; }}
+  .col-item {{ flex: 1; min-width: 48px; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }}
   .col-val {{ font-size: 11px; color: var(--muted); }}
-  .col-track {{ flex: 1; width: 26px; background: #e2e8f0; border-radius: 6px; display: flex; align-items: flex-end; overflow: hidden; }}
+  .col-track {{ flex: 1; width: 22px; background: #e2e8f0; border-radius: 6px; display: flex; align-items: flex-end; overflow: hidden; }}
   .col-fill {{ width: 100%; background: linear-gradient(180deg, #0284c7, #38bdf8); border-radius: 6px; }}
   .col-lbl {{ font-size: 11px; color: #334155; font-weight: 600; text-align: center; }}
-  .pie-wrap {{ display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }}
-  .legend {{ display: flex; flex-direction: column; gap: 6px; font-size: 13px; }}
+  .pie-wrap {{ display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }}
+  .legend {{ display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }}
   .leg-item {{ display: flex; align-items: center; gap: 8px; }}
-  .dot {{ width: 12px; height: 12px; border-radius: 50%; display: inline-block; }}
+  .dot {{ width: 11px; height: 11px; border-radius: 50%; display: inline-block; }}
+  .assistant-card {{
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px; position: sticky; top: 18px; box-shadow: 0 2px 6px rgba(15,23,42,0.05);
+    display: flex; flex-direction: column; gap: 12px;
+  }}
+  .assistant-head {{ display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }}
+  .assistant-head h2 {{ margin: 0; font-size: 16px; color: #0f172a; }}
+  .assistant-sub {{ margin: 2px 0 0; font-size: 12px; color: var(--muted); }}
+  .assistant-pill {{ background: #e0f2fe; color: #0369a1; font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 999px; }}
+  .assistant-pill.ready {{ background: #dcfce7; color: #166534; }}
+  .assistant-form {{ display: flex; gap: 8px; }}
+  .assistant-form input {{ flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13.5px; }}
+  .chips {{ display: flex; gap: 6px; flex-wrap: wrap; }}
+  .chip {{ background: #f1f5f9; color: #334155; border: 1px solid var(--border); font-size: 11.5px; font-weight: 600; padding: 5px 9px; border-radius: 999px; }}
+  .chip:hover {{ background: #e2e8f0; color: #0f172a; }}
+  .assistant-log {{ display: flex; flex-direction: column; gap: 10px; max-height: 430px; overflow-y: auto; }}
+  .qa-msg {{ background: var(--soft); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.48; }}
+  .qa-q {{ font-weight: 700; color: #0f172a; margin-bottom: 5px; }}
+  .qa-a {{ color: #1e293b; }}
+  .qa-meta {{ margin-top: 6px; font-size: 11px; color: var(--muted); }}
+  @media (max-width: 1100px) {{
+    .workspace {{ grid-template-columns: 1fr; }}
+    .assistant-card {{ position: static; }}
+    .stats {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  }}
+  @media (max-width: 820px) {{
+    .app-shell {{ grid-template-columns: 1fr; }}
+    .sidebar {{ border-right: none; border-bottom: 1px solid #1e293b; }}
+  }}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="hero">
-    <div>
-      <h1>🌦️ Climate Data Lakehouse</h1>
-      <p>Bronze → Silver → Gold Pipeline · Snowflake &amp; SCD Type 2</p>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">🌦️</div>
+      <div>
+        <h1>Climate Data Lakehouse</h1>
+        <p>Bronze → Silver → Gold · SCD2</p>
+      </div>
     </div>
-    <div class="badge">{run_badge}</div>
-  </div>
 
-  {notice}
-  <div id="upload-status" class="notice error" style="display:none;"></div>
-
-  <div class="actions">
-    <form action="/sample" method="POST" style="margin:0;"><button type="submit">Run Sample Data</button></form>
-    <div class="upload-box">
-      <input type="file" id="file" accept=".csv,.json,.parquet">
-      <button type="button" id="upload-btn" onclick="upload()">Upload &amp; Run</button>
+    <div class="side-section">
+      <div class="side-label">Workspace Views</div>
+      <button type="button" class="nav-btn active" onclick="showTab('overview', this)">📊 Overview &amp; Gold Data</button>
+      <button type="button" class="nav-btn" onclick="showTab('analytics', this)">🔎 SQL Analytics (6)</button>
+      <button type="button" class="nav-btn" onclick="showTab('quality', this)">🛡️ SCD Type 2 &amp; Quality</button>
     </div>
-  </div>
 
-  <div class="stats">
-    <div class="stat"><span>Bronze Rows</span><b>{metadata.get('bronze_rows', 0):,}</b></div>
-    <div class="stat"><span>Silver Rows</span><b>{metadata.get('silver_rows', 0):,}</b></div>
-    <div class="stat"><span>Rejected Rows</span><b>{metadata.get('rejected_rows', 0):,}</b></div>
-    <div class="stat"><span>Cities</span><b>{len(summary):,}</b></div>
-    <div class="stat"><span>Snowflake</span><b style="font-size:15px;">{html.escape(str(metadata.get('snowflake_status', 'Not run')))}</b></div>
-  </div>
+    <div class="side-section">
+      <div class="side-label">Pipeline Ingestion</div>
+      <div class="side-card">
+        <form action="/sample" method="POST" style="margin:0;">
+          <button type="submit" class="btn-secondary">⚡ Run Sample Data</button>
+        </form>
+        <div class="file-drop">
+          <input type="file" id="file" accept=".csv,.json,.parquet">
+        </div>
+        <button type="button" id="upload-btn" class="btn-full" onclick="upload()">Upload &amp; Run</button>
+      </div>
+    </div>
 
-  <div class="tabs">
-    <button type="button" class="tab active" onclick="showTab('overview', this)">Overview &amp; Daily Data</button>
-    <button type="button" class="tab" onclick="showTab('analytics', this)">SQL Analytics (6 Queries)</button>
-    <button type="button" class="tab" onclick="showTab('quality', this)">SCD Type 2 &amp; Quality</button>
-  </div>
+    <div class="side-section" style="margin-top:auto;">
+      <div class="side-label">Runtime Stack</div>
+      <div class="side-card" style="font-size:12px; color:#cbd5e1; gap:5px;">
+        <div><b>Engine:</b> Medallion Python</div>
+        <div><b>AI:</b> LangGraph + Ollama (qwen3:4b)</div>
+        <div><b>Warehouse:</b> Snowflake</div>
+      </div>
+    </div>
+  </aside>
 
-  <div id="overview" class="panel active">
-    <div class="card">
-      <h2>City Summary (Gold)</h2>
-      {render_table(summary, limit=0)}
+  <main class="main">
+    <div class="topbar">
+      <div class="topbar-title">
+        <h2>Lakehouse Operations &amp; Analytics</h2>
+        <p>Automated validation, quarantine isolation, Gold aggregations, and AI dataset Q&amp;A</p>
+      </div>
+      <div class="pill-row">
+        <span class="badge">{run_badge}</span>
+        <span class="badge {'ok' if sf_ok else 'warn'}">Snowflake: {html.escape(sf_status)}</span>
+      </div>
     </div>
-    <div class="card" id="daily">
-      <h2>Daily Climate Data (Gold)</h2>
-      {pager}
-      {render_table(daily, start=start, limit=page_size)}
-    </div>
-  </div>
 
-  <div id="analytics" class="panel">
-    <div class="card">
-      <h2>SQL Analytics (6 Queries)</h2>
-      {analytics_cards}
-    </div>
-  </div>
+    {notice}
+    <div id="upload-status" class="notice error" style="display:none;"></div>
 
-  <div id="quality" class="panel">
-    <div class="card">
-      <h2>City SCD Type 2 History (Gold)</h2>
-      {render_table(list(reversed(scd)), limit=20)}
+    <div class="stats">
+      <div class="stat"><span>Bronze Rows</span><b>{metadata.get('bronze_rows', 0):,}</b></div>
+      <div class="stat"><span>Silver Validated</span><b>{metadata.get('silver_rows', 0):,}</b></div>
+      <div class="stat warn"><span>Rejected Rows</span><b>{metadata.get('rejected_rows', 0):,}</b></div>
+      <div class="stat info"><span>Cities Tracked</span><b>{len(summary):,}</b></div>
+      <div class="stat info"><span>SCD2 Versions</span><b>{len(scd):,}</b></div>
     </div>
-    <div class="card">
-      <h2>Rejected Records (Quarantine)</h2>
-      {render_table(rejected, limit=50)}
+
+    <div class="workspace">
+      <div class="workspace-main">
+        <div id="overview" class="panel active">
+          <div class="card">
+            <div class="card-head">
+              <h2>City Summary (Gold)</h2>
+            </div>
+            {render_table(summary, limit=0)}
+          </div>
+          <div class="card" id="daily">
+            <div class="card-head">
+              <h2>Daily Climate Data (Gold)</h2>
+            </div>
+            {pager}
+            {render_table(daily, start=start, limit=page_size)}
+          </div>
+        </div>
+
+        <div id="analytics" class="panel">
+          <div class="card">
+            <div class="card-head">
+              <h2>SQL Analytics (6 Queries)</h2>
+            </div>
+            <div class="analytics-grid">
+              {analytics_cards}
+            </div>
+          </div>
+        </div>
+
+        <div id="quality" class="panel">
+          <div class="card">
+            <div class="card-head">
+              <h2>City SCD Type 2 History (Gold)</h2>
+            </div>
+            {render_table(list(reversed(scd)), limit=20)}
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2>Rejected Records (Quarantine)</h2>
+            </div>
+            {render_table(rejected, limit=50)}
+          </div>
+        </div>
+      </div>
+
+      <aside class="assistant-card" id="assistant-panel">
+        <div class="assistant-head">
+          <div>
+            <h2>🤖 Cleaned Dataset Assistant (LangGraph)</h2>
+            <p class="assistant-sub">Ask questions about validated Silver &amp; Gold tables</p>
+          </div>
+          <span class="assistant-pill {'ready' if assistant_ready else ''}">{'Ready · ' + f'{len(silver):,} rows' if assistant_ready else 'Run validation first'}</span>
+        </div>
+        <form class="assistant-form" onsubmit="askAssistant(event)">
+          <input type="text" id="assistant-input" placeholder="Ask about cities, rainfall, quality..." {'disabled' if not assistant_ready else ''}>
+          <button type="submit" id="assistant-btn" {'disabled' if not assistant_ready else ''}>Ask</button>
+        </form>
+        <div class="chips">
+          <button type="button" class="chip" onclick="quickAsk('Which city is hottest?')" {'disabled' if not assistant_ready else ''}>Hottest city?</button>
+          <button type="button" class="chip" onclick="quickAsk('Which city had the most rainfall?')" {'disabled' if not assistant_ready else ''}>Most rainfall?</button>
+          <button type="button" class="chip" onclick="quickAsk('Why were rows rejected?')" {'disabled' if not assistant_ready else ''}>Rejected rows?</button>
+          <button type="button" class="chip" onclick="quickAsk('Show SCD Type 2 bands')" {'disabled' if not assistant_ready else ''}>SCD2 bands</button>
+        </div>
+        <div id="assistant-log" class="assistant-log">
+          <div class="qa-msg" style="color:#64748b;">
+            {'Validation complete. Ask any question about the cleaned datasets above.' if assistant_ready else 'Run sample data or upload a file to unlock dataset Q&A.'}
+          </div>
+        </div>
+      </aside>
     </div>
-  </div>
+  </main>
 </div>
 
 <script>
 function showTab(id, btn) {{
   document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(t => t.classList.remove('active'));
   document.getElementById(id).classList.add('active');
   btn.classList.add('active');
 }}
@@ -323,6 +492,56 @@ async function upload() {{
     btn.textContent = "Upload & Run";
   }}
 }}
+function quickAsk(text) {{
+  const input = document.getElementById("assistant-input");
+  input.value = text;
+  askAssistant(new Event("submit"));
+}}
+
+async function askAssistant(event) {{
+  event.preventDefault();
+  const input = document.getElementById("assistant-input");
+  const btn = document.getElementById("assistant-btn");
+  const log = document.getElementById("assistant-log");
+  const question = input.value.trim();
+  if (!question) return;
+  btn.disabled = true;
+  btn.textContent = "Thinking...";
+  try {{
+    const response = await fetch("/ask", {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify({{ question }})
+    }});
+    const payload = await response.json();
+    const item = document.createElement("div");
+    item.className = "qa-msg";
+    const qEl = document.createElement("div");
+    qEl.className = "qa-q";
+    qEl.textContent = "Q: " + question;
+    const aEl = document.createElement("div");
+    aEl.className = "qa-a";
+    aEl.textContent = payload.answer || payload.error || "No answer returned.";
+    item.appendChild(qEl);
+    item.appendChild(aEl);
+    if (payload.engine) {{
+      const metaEl = document.createElement("div");
+      metaEl.className = "qa-meta";
+      metaEl.textContent = "Engine: " + payload.engine;
+      item.appendChild(metaEl);
+    }}
+    log.prepend(item);
+    input.value = "";
+  }} catch (err) {{
+    const item = document.createElement("div");
+    item.className = "qa-msg";
+    item.textContent = "Assistant error: " + (err && err.message ? err.message : "Network error");
+    log.prepend(item);
+  }} finally {{
+    btn.disabled = false;
+    btn.textContent = "Ask";
+  }}
+}}
 </script>
 </body>
 </html>"""
@@ -333,6 +552,14 @@ class AppHandler(BaseHTTPRequestHandler):
         data = content.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_json(self, payload, status=200):
+        data = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -377,6 +604,15 @@ class AppHandler(BaseHTTPRequestHandler):
                 target.write_bytes(content)
                 run_pipeline(target)
                 self.send_page("Pipeline completed successfully.")
+            elif path.path == "/ask":
+                size = int(self.headers.get("Content-Length", 0))
+                if size > 64 * 1024:
+                    self.send_json({"error": "Question is too long."}, 400)
+                    return
+                raw_body = self.rfile.read(size).decode("utf-8") if size else "{}"
+                body = json.loads(raw_body or "{}")
+                result = ask_dataset_assistant(body.get("question", ""))
+                self.send_json(result, 200)
             else:
                 self.send_page("Page not found", 404)
         except Exception as exc:

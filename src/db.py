@@ -42,7 +42,7 @@ def get_connection():
     if SNOWFLAKE_ROLE:
         kwargs["role"] = SNOWFLAKE_ROLE
     kwargs["login_timeout"] = int(os.getenv("SNOWFLAKE_LOGIN_TIMEOUT", "15"))
-    kwargs["network_timeout"] = int(os.getenv("SNOWFLAKE_NETWORK_TIMEOUT", "15"))
+    kwargs["network_timeout"] = int(os.getenv("SNOWFLAKE_NETWORK_TIMEOUT", "120"))
 
     conn = snowflake.connector.connect(**kwargs)
     with conn.cursor() as cur:
@@ -179,14 +179,16 @@ def _create_views(cur):
     """)
 
 
-def _replace_rows(cur, table: str, cols: list[str], rows: list[dict]):
+def _replace_rows(cur, table: str, cols: list[str], rows: list[dict], batch_size: int = 16384):
     cur.execute(f"TRUNCATE TABLE IF EXISTS {table}")
     if not rows:
         return
     placeholders = ", ".join(["%s"] * len(cols))
     col_list = ", ".join(cols)
-    values = [tuple(row.get(c) for c in cols) for row in rows]
-    cur.executemany(f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})", values)
+    sql = f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})"
+    for start in range(0, len(rows), batch_size):
+        chunk = [tuple(row.get(c) for c in cols) for row in rows[start:start + batch_size]]
+        cur.executemany(sql, chunk)
 
 
 def save_pipeline_to_snowflake(
@@ -207,10 +209,16 @@ def save_pipeline_to_snowflake(
 
             if raw_rows:
                 file_type = Path(file_name).suffix.lstrip(".").upper() or "UNKNOWN"
+                raw_json = json.dumps(raw_rows, default=str)
+                if len(raw_json.encode("utf-8")) > 10 * 1024 * 1024:
+                    raw_json = json.dumps(
+                        {"truncated": True, "total_rows": len(raw_rows), "sample": raw_rows[:500]},
+                        default=str,
+                    )
                 cur.execute(
                     "INSERT INTO bronze_user_uploads (file_name, file_type, upload_status, record_count, raw_data) "
                     "SELECT %s, %s, %s, %s, PARSE_JSON(%s)",
-                    (file_name, file_type, "PROCESSED", len(raw_rows), json.dumps(raw_rows, default=str)),
+                    (file_name, file_type, "PROCESSED", len(raw_rows), raw_json),
                 )
 
             _replace_rows(

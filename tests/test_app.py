@@ -10,5 +10,6 @@ def test_render_table():
 def test_render_page():
     page = render_page("Hello")
     assert "Climate Data Lakehouse" in page
+    assert "Cleaned Dataset Assistant (LangGraph)" in page
     assert "Hello" in page
 

@@ -1,3 +1,4 @@
 pytest
 snowflake-connector-python
 pyarrow
+langgraph
