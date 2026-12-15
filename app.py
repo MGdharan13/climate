@@ -16,6 +16,7 @@ from src.auth import (
     register_user,
 )
 from src.config import DATA_DIR
+from src.history import append_chat_message, clear_chat_history, get_chat_history
 from src.pipeline import read_csv, run_pipeline
 
 HOST = os.getenv("HOST", "0.0.0.0")
@@ -213,7 +214,36 @@ function switchAuth(mode, btn) {{
 </html>"""
 
 
-def render_page(message="", page=1, username=""):
+def _render_history_items(history_rows):
+    if not history_rows:
+        return "<p class='empty'>No chat history saved yet. Ask a question in the assistant panel to start.</p>"
+    cards = []
+    for item in history_rows:
+        t = item.get("timings") or {}
+        perf = (
+            f" | Cache: {html.escape(str(item.get('cache_status') or 'miss'))} ({html.escape(str(item.get('cache_backend') or 'memory'))})"
+            f" | Total: {t.get('total_ms', 0)} ms"
+            if t.get("total_ms") is not None
+            else ""
+        )
+        sql_block = (
+            f"<details><summary>View Generated SQL</summary><pre><code>{html.escape(str(item['sql']))}</code></pre></details>"
+            if item.get("sql")
+            else ""
+        )
+        cards.append(
+            "<div class='qa-msg'>"
+            f"<div class='qa-q'>Q: {html.escape(str(item.get('question', '')))}</div>"
+            f"<div class='qa-a'>{html.escape(str(item.get('answer', '')))}</div>"
+            f"{sql_block}"
+            f"<div class='qa-meta'>{html.escape(str(item.get('timestamp', '')))} · "
+            f"Engine: {html.escape(str(item.get('engine', 'langgraph')))}{perf}</div>"
+            "</div>"
+        )
+    return "".join(cards)
+
+
+def render_page(message="", page=1, username="", active_tab="overview"):
     metadata_file = DATA_DIR / "metadata" / "latest_run.json"
     metadata = json.loads(metadata_file.read_text(encoding="utf-8")) if metadata_file.exists() else {}
 
@@ -261,6 +291,13 @@ def render_page(message="", page=1, username=""):
     sf_status = str(metadata.get("snowflake_status", "Not run"))
     sf_ok = sf_status.lower() == "saved"
     assistant_ready = bool(silver)
+    history_rows = get_chat_history(username) if username else []
+    history_html = _render_history_items(history_rows)
+    assistant_seed_html = _render_history_items(history_rows[:10]) if history_rows else (
+        "<div class='qa-msg' style='color:#64748b;'>"
+        + ("Validation complete. Ask any question about the cleaned datasets above." if assistant_ready else "Run sample data or upload a file to unlock dataset Q&A.")
+        + "</div>"
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -435,9 +472,10 @@ def render_page(message="", page=1, username=""):
 
     <div class="side-section">
       <div class="side-label">Workspace Views</div>
-      <button type="button" class="nav-btn active" onclick="showTab('overview', this)">📊 Overview &amp; Gold Data</button>
-      <button type="button" class="nav-btn" onclick="showTab('analytics', this)">🔎 SQL Analytics (6)</button>
-      <button type="button" class="nav-btn" onclick="showTab('quality', this)">🛡️ SCD Type 2 &amp; Quality</button>
+      <button type="button" class="nav-btn {'active' if active_tab == 'overview' else ''}" onclick="showTab('overview', this)">📊 Overview &amp; Gold Data</button>
+      <button type="button" class="nav-btn {'active' if active_tab == 'analytics' else ''}" onclick="showTab('analytics', this)">🔎 SQL Analytics (6)</button>
+      <button type="button" class="nav-btn {'active' if active_tab == 'quality' else ''}" onclick="showTab('quality', this)">🛡️ SCD Type 2 &amp; Quality</button>
+      <button type="button" class="nav-btn {'active' if active_tab == 'history' else ''}" onclick="showTab('history', this)">🕒 History (<span id="history-count">{len(history_rows)}</span>)</button>
     </div>
 
     <div class="side-section">
@@ -489,7 +527,7 @@ def render_page(message="", page=1, username=""):
 
     <div class="workspace">
       <div class="workspace-main">
-        <div id="overview" class="panel active">
+        <div id="overview" class="panel {'active' if active_tab == 'overview' else ''}">
           <div class="card">
             <div class="card-head">
               <h2>City Summary (Gold)</h2>
@@ -505,7 +543,7 @@ def render_page(message="", page=1, username=""):
           </div>
         </div>
 
-        <div id="analytics" class="panel">
+        <div id="analytics" class="panel {'active' if active_tab == 'analytics' else ''}">
           <div class="card">
             <div class="card-head">
               <h2>SQL Analytics (6 Queries)</h2>
@@ -516,7 +554,7 @@ def render_page(message="", page=1, username=""):
           </div>
         </div>
 
-        <div id="quality" class="panel">
+        <div id="quality" class="panel {'active' if active_tab == 'quality' else ''}">
           <div class="card">
             <div class="card-head">
               <h2>City SCD Type 2 History (Gold)</h2>
@@ -528,6 +566,20 @@ def render_page(message="", page=1, username=""):
               <h2>Rejected Records (Quarantine)</h2>
             </div>
             {render_table(rejected, limit=50)}
+          </div>
+        </div>
+
+        <div id="history" class="panel {'active' if active_tab == 'history' else ''}">
+          <div class="card">
+            <div class="card-head">
+              <h2>🕒 Saved Chat History ({html.escape(username) if username else 'Guest'})</h2>
+              <form action="/history/clear" method="POST" style="margin:0;">
+                <button type="submit" style="background:#ef4444;padding:7px 12px;font-size:12.5px;">Clear History</button>
+              </form>
+            </div>
+            <div id="history-list" class="assistant-log" style="max-height:none;">
+              {history_html}
+            </div>
           </div>
         </div>
       </div>
@@ -551,9 +603,7 @@ def render_page(message="", page=1, username=""):
           <button type="button" class="chip" onclick="quickAsk('Show SCD Type 2 bands')" {'disabled' if not assistant_ready else ''}>SCD2 bands</button>
         </div>
         <div id="assistant-log" class="assistant-log">
-          <div class="qa-msg" style="color:#64748b;">
-            {'Validation complete. Ask any question about the cleaned datasets above.' if assistant_ready else 'Run sample data or upload a file to unlock dataset Q&A.'}
-          </div>
+          {assistant_seed_html}
         </div>
       </aside>
     </div>
@@ -643,6 +693,14 @@ async function askAssistant(event) {{
       item.appendChild(metaEl);
     }}
     log.prepend(item);
+    const histList = document.getElementById("history-list");
+    if (histList) {{
+      const emptyMsg = histList.querySelector(".empty");
+      if (emptyMsg) emptyMsg.remove();
+      histList.prepend(item.cloneNode(true));
+      const cnt = document.getElementById("history-count");
+      if (cnt) cnt.textContent = String(parseInt(cnt.textContent || "0", 10) + 1);
+    }}
     input.value = "";
   }} catch (err) {{
     const item = document.createElement("div");
@@ -710,7 +768,7 @@ class AppHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if query.path != "/":
+        if query.path not in ("/", "/history"):
             self.send_page("Page not found", 404)
             return
 
@@ -720,11 +778,12 @@ class AppHandler(BaseHTTPRequestHandler):
 
         params = parse_qs(query.query)
         message = params.get("msg", [""])[0]
+        active_tab = "history" if query.path == "/history" else params.get("tab", ["overview"])[0]
         try:
             page = int(params.get("page", ["1"])[0])
         except ValueError:
             page = 1
-        self.send_page(render_page(message, page, username=user))
+        self.send_page(render_page(message, page, username=user, active_tab=active_tab))
 
     def do_POST(self):
         path = urlparse(self.path)
@@ -763,7 +822,10 @@ class AppHandler(BaseHTTPRequestHandler):
                     self._redirect("/login")
                 return
 
-            if path.path == "/sample":
+            if path.path == "/history/clear":
+                clear_chat_history(user)
+                self._redirect("/?tab=history&msg=Chat+history+cleared")
+            elif path.path == "/sample":
                 run_pipeline(generate())
                 self._redirect("/?msg=Sample+completed")
             elif path.path == "/upload":
@@ -789,7 +851,10 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 raw_body = self.rfile.read(size).decode("utf-8") if size else "{}"
                 body = json.loads(raw_body or "{}")
-                result = ask_dataset_assistant(body.get("question", ""))
+                question = body.get("question", "")
+                result = ask_dataset_assistant(question)
+                if question.strip():
+                    append_chat_message(user, question.strip(), result)
                 self.send_json(result, 200)
             else:
                 self.send_page("Page not found", 404)

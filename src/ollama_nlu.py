@@ -55,11 +55,15 @@ def clarify_user_question(question: str, available_cities: list[str]) -> dict:
     city_lookup = {c.lower(): c for c in available_cities}
     cities_str = ", ".join(available_cities[:60])
     system_prompt = (
-        "/no_think Output compact JSON only: "
-        '{"intent":"city_detail|ranking|monthly|scd|quality|overview","city":"<name or empty>","metric":"temperature|rainfall|humidity|all","operation":"max|min|avg|sum|count|rank|detail|trend","filters":{"limit":5},"sql":"SELECT ... LIMIT 10"}. '
-        "Use intent='scd' for climate bands or SCD2 history. "
-        "If a city is named, set intent='city_detail' and include WHERE LOWER(city)=LOWER('<city>') in sql. "
-        "When asked which date or city had a max/min value, SELECT the observation_date or city column with ORDER BY ... DESC/ASC LIMIT 1 (not MAX/MIN alone). "
+        "/no_think Output compact JSON only with keys intent, city, metric, operation, filters, sql. "
+        "intent must be one of: city_detail (specific city), ranking (compare/top/bottom cities), "
+        "monthly (monthly trends), scd (climate_band, band changes over time, or SCD2), "
+        "quality (rejected/quarantine/validation), overview (general dataset summary). "
+        "city: exact name from Cities or ''. metric: temperature|rainfall|humidity|all. "
+        "operation: max|min|avg|sum|count|rank|detail|trend. filters: {limit:5}. "
+        "sql: valid Snowflake SELECT query (LIMIT<=10, no placeholders); "
+        "if city is named, include WHERE LOWER(city)=LOWER('<city>'); "
+        "when asked which date or city had a max/min value, SELECT observation_date or city with ORDER BY ... DESC/ASC LIMIT 1. "
         f"{SCHEMA_COMPACT}"
     )
     user_prompt = f"Cities: {cities_str}\nQuestion: {question}\n/no_think"
@@ -68,7 +72,7 @@ def clarify_user_question(question: str, available_cities: list[str]) -> dict:
         raw = ollama_chat(
             [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
             json_mode=True,
-            num_predict=350,
+            num_predict=450,
         )
         parsed = json.loads(raw)
         intent = str(parsed.get("intent", "overview")).strip().lower()
@@ -87,6 +91,8 @@ def clarify_user_question(question: str, available_cities: list[str]) -> dict:
             operation = "detail"
         filters = parsed.get("filters") if isinstance(parsed.get("filters"), dict) else {}
         sql = str(parsed.get("sql", "") or "").strip()
+        if "..." in sql:
+            sql = ""
 
         return {
             "intent": intent,
@@ -109,6 +115,10 @@ def clarify_user_question(question: str, available_cities: list[str]) -> dict:
         }
 
 
+def _fmt_val(val):
+    return round(val, 2) if isinstance(val, float) else val
+
+
 def _format_sql_rows_answer(question: str, structured_result: dict) -> str:
     """Format SQL result rows into a clear, readable sentence without an extra LLM round-trip."""
     sql_rows = structured_result.get("sql_rows") or []
@@ -117,12 +127,12 @@ def _format_sql_rows_answer(question: str, structured_result: dict) -> str:
 
     if len(sql_rows) == 1:
         row = sql_rows[0]
-        details = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in row.items())
+        details = ", ".join(f"{k.replace('_', ' ')}: {_fmt_val(v)}" for k, v in row.items())
         return f"Result from Snowflake Gold layer — {details}."
 
     lines = []
     for idx, row in enumerate(sql_rows[:10], start=1):
-        details = ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in row.items())
+        details = ", ".join(f"{k.replace('_', ' ')}: {_fmt_val(v)}" for k, v in row.items())
         lines.append(f"{idx}. {details}")
     return f"Top {min(len(sql_rows), 10)} result(s) from Snowflake Gold layer: " + "; ".join(lines) + "."
 

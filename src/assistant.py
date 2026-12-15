@@ -109,8 +109,13 @@ def _route_intent(state: AssistantState) -> str:
     intent = state.get("intent", "overview")
     if intent == "no_data":
         return "no_data"
+    if intent == "city_detail" and not state.get("city"):
+        return "ranking"
     if state.get("city") and intent in ("ranking", "overview"):
         return "city_detail"
+    sql_lower = (state.get("sql") or "").lower()
+    if intent == "overview" and ("gold_dim_city_scd2" in sql_lower or "climate_band" in sql_lower):
+        return "scd"
     return intent if intent in VALID_INTENTS else "overview"
 
 
@@ -132,13 +137,13 @@ def _answer_no_data(state: AssistantState) -> AssistantState:
     }
 
 
-def _try_generated_sql(sql: str) -> list[dict]:
+def _try_generated_sql(sql: str) -> tuple[bool, list[dict]]:
     if not sql:
-        return []
+        return False, []
     try:
-        return execute_readonly_sql(sql)
+        return True, execute_readonly_sql(sql)
     except Exception:
-        return []
+        return False, []
 
 
 def _run_with_sql_and_fallback(state: AssistantState, fallback_fn) -> AssistantState:
@@ -154,16 +159,19 @@ def _run_with_sql_and_fallback(state: AssistantState, fallback_fn) -> AssistantS
         with ThreadPoolExecutor(max_workers=2) as pool:
             sql_fut = pool.submit(_try_generated_sql, sql)
             fb_fut = pool.submit(fallback_fn, state)
-            sql_rows = sql_fut.result()
+            sql_ok, sql_rows = sql_fut.result()
             fb_res = fb_fut.result()
     else:
-        sql_rows = []
+        sql_ok, sql_rows = False, []
         fb_res = fallback_fn(state)
 
     timings["sql_ms"] = round((time.perf_counter() - t0) * 1000, 2)
     has_non_null = any(v is not None for row in sql_rows for v in row.values())
     if sql_rows and has_non_null:
         facts = f"SQL query result ({len(sql_rows)} row(s)): {json.dumps(sql_rows[:10], default=str)}"
+    elif sql_ok and not sql_rows:
+        sql_rows = []
+        facts = "No matching records were found in Snowflake Gold layer (0 rows matched)."
     else:
         sql_rows = []
         facts = fb_res.get("facts", "")
@@ -308,10 +316,18 @@ def _scd_fallback(state: AssistantState) -> dict:
     if filters.get("climate_band"):
         band = str(filters["climate_band"]).lower()
         rows = [r for r in rows if str(r.get("climate_band", "")).lower() == band]
+
+    city_bands = defaultdict(set)
+    for r in rows:
+        if r.get("city") and r.get("climate_band"):
+            city_bands[str(r["city"])].add(str(r["climate_band"]))
+    changed = [f"{c} ({', '.join(sorted(bands))})" for c, bands in city_bands.items() if len(bands) > 1]
+
     current = [r for r in rows if str(r.get("is_current", "")).lower() in ("true", "1", "yes")]
     display = (current or rows)[:12]
     parts = [f"{r.get('city')}: {r.get('climate_band')} ({r.get('mean_temperature_c')}°C)" for r in display]
-    return {"facts": f"SCD Type 2 tracks {len(scd)} total record(s). Matching bands: " + "; ".join(parts) + "."}
+    changed_text = f" Cities with band changes ({len(changed)}): {', '.join(changed)}." if changed else ""
+    return {"facts": f"SCD Type 2 tracks {len(scd)} total record(s).{changed_text} Current/matching bands: " + "; ".join(parts) + "."}
 
 
 def _quality_fallback(state: AssistantState) -> dict:
