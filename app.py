@@ -8,6 +8,13 @@ from urllib.parse import parse_qs, urlparse
 from scripts.generate_sample_data import generate
 from src.analytics import get_sql_analytics
 from src.assistant import ask_dataset_assistant
+from src.auth import (
+    SESSION_COOKIE_NAME,
+    authenticate_user,
+    create_session_token,
+    get_current_user,
+    register_user,
+)
 from src.config import DATA_DIR
 from src.pipeline import read_csv, run_pipeline
 
@@ -106,7 +113,107 @@ def render_chart(rows, label_key, value_key, unit="", chart_type="bar"):
     return f"<div class='chart'>{bars}</div>"
 
 
-def render_page(message="", page=1):
+def render_login_page(error="", notice="", mode="login"):
+    err_html = f"<div class='alert error'>{html.escape(error)}</div>" if error else ""
+    msg_html = f"<div class='alert ok'>{html.escape(notice)}</div>" if notice else ""
+    login_active = "active" if mode != "register" else ""
+    reg_active = "active" if mode == "register" else ""
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign In · Climate Data Lakehouse</title>
+<style>
+  * {{ box-sizing: border-box; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }}
+  body {{
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px;
+    background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
+    color: #0f172a;
+  }}
+  .auth-card {{
+    width: 100%; max-width: 420px; background: #ffffff; border-radius: 16px;
+    padding: 28px; box-shadow: 0 20px 45px rgba(15, 23, 42, 0.35);
+  }}
+  .auth-brand {{ display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }}
+  .auth-icon {{ width: 42px; height: 42px; border-radius: 11px; background: #ccfbf1; display: grid; place-items: center; font-size: 22px; }}
+  .auth-brand h1 {{ margin: 0; font-size: 19px; color: #0f172a; }}
+  .auth-brand p {{ margin: 2px 0 0; font-size: 12.5px; color: #64748b; }}
+  .auth-tabs {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; background: #f1f5f9; padding: 4px; border-radius: 10px; }}
+  .auth-tab {{
+    border: none; background: transparent; padding: 9px; border-radius: 8px; cursor: pointer;
+    font-weight: 600; font-size: 13.5px; color: #64748b;
+  }}
+  .auth-tab.active {{ background: #ffffff; color: #0f172a; box-shadow: 0 1px 3px rgba(15,23,42,0.1); }}
+  .auth-panel {{ display: none; }}
+  .auth-panel.active {{ display: block; }}
+  .field {{ margin-bottom: 13px; }}
+  .field label {{ display: block; font-size: 12.5px; font-weight: 600; color: #334155; margin-bottom: 5px; }}
+  .field input {{
+    width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;
+  }}
+  .field input:focus {{ outline: 2px solid #0d9488; border-color: transparent; }}
+  .submit-btn {{
+    width: 100%; background: #0d9488; color: #fff; border: none; padding: 11px;
+    border-radius: 9px; font-size: 14px; font-weight: 600; cursor: pointer; margin-top: 4px;
+  }}
+  .submit-btn:hover {{ background: #0f766e; }}
+  .alert {{ padding: 10px 12px; border-radius: 8px; font-size: 13px; font-weight: 500; margin-bottom: 14px; }}
+  .alert.error {{ background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }}
+  .alert.ok {{ background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }}
+</style>
+</head>
+<body>
+<div class="auth-card">
+  <div class="auth-brand">
+    <div class="auth-icon">🌦️</div>
+    <div>
+      <h1>Climate Data Lakehouse</h1>
+      <p>Sign in to access pipelines &amp; LangGraph AI</p>
+    </div>
+  </div>
+  {err_html}
+  {msg_html}
+  <div class="auth-tabs">
+    <button type="button" class="auth-tab {login_active}" onclick="switchAuth('login', this)">Sign In</button>
+    <button type="button" class="auth-tab {reg_active}" onclick="switchAuth('register', this)">Create Account</button>
+  </div>
+  <form id="auth-login" class="auth-panel {login_active}" method="POST" action="/login">
+    <div class="field">
+      <label for="login-user">Username</label>
+      <input id="login-user" name="username" type="text" required autocomplete="username" placeholder="Enter username">
+    </div>
+    <div class="field">
+      <label for="login-pass">Password</label>
+      <input id="login-pass" name="password" type="password" required autocomplete="current-password" placeholder="Enter password">
+    </div>
+    <button type="submit" class="submit-btn">Sign In</button>
+  </form>
+  <form id="auth-register" class="auth-panel {reg_active}" method="POST" action="/register">
+    <div class="field">
+      <label for="reg-user">Choose Username</label>
+      <input id="reg-user" name="username" type="text" required minlength="3" maxlength="40" autocomplete="username" placeholder="At least 3 characters">
+    </div>
+    <div class="field">
+      <label for="reg-pass">Choose Password</label>
+      <input id="reg-pass" name="password" type="password" required minlength="4" autocomplete="new-password" placeholder="At least 4 characters">
+    </div>
+    <button type="submit" class="submit-btn">Create Account</button>
+  </form>
+</div>
+<script>
+function switchAuth(mode, btn) {{
+  document.querySelectorAll('.auth-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('auth-' + mode).classList.add('active');
+  btn.classList.add('active');
+}}
+</script>
+</body>
+</html>"""
+
+
+def render_page(message="", page=1, username=""):
     metadata_file = DATA_DIR / "metadata" / "latest_run.json"
     metadata = json.loads(metadata_file.read_text(encoding="utf-8")) if metadata_file.exists() else {}
 
@@ -365,6 +472,7 @@ def render_page(message="", page=1):
       <div class="pill-row">
         <span class="badge">{run_badge}</span>
         <span class="badge {'ok' if sf_ok else 'warn'}">Snowflake: {html.escape(sf_status)}</span>
+        {f'<span class="badge">👤 {html.escape(username)}</span><form action="/logout" method="POST" style="margin:0;"><button type="submit" style="background:#334155;padding:6px 12px;font-size:12.5px;">Logout</button></form>' if username else ''}
       </div>
     </div>
 
@@ -527,7 +635,11 @@ async function askAssistant(event) {{
     if (payload.engine) {{
       const metaEl = document.createElement("div");
       metaEl.className = "qa-meta";
-      metaEl.textContent = "Engine: " + payload.engine;
+      const t = payload.timings || {{}};
+      const perf = t.total_ms !== undefined
+        ? ` | Cache: ${{payload.cache_status || 'miss'}} (${{payload.cache_backend || 'memory'}}) | Total: ${{t.total_ms}} ms (Ctx: ${{t.context_ms || 0}} ms, NLU: ${{t.llm_nlu_ms || 0}} ms, SQL: ${{t.sql_ms || 0}} ms, LLM: ${{t.llm_answer_ms || 0}} ms)`
+        : "";
+      metaEl.textContent = "Engine: " + payload.engine + perf;
       item.appendChild(metaEl);
     }}
     log.prepend(item);
@@ -564,30 +676,96 @@ class AppHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _redirect(self, location, cookie_header=None):
+        self.send_response(303)
+        self.send_header("Location", location)
+        if cookie_header:
+            self.send_header("Set-Cookie", cookie_header)
+        self.end_headers()
+
+    def _read_form(self):
+        size = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(size).decode("utf-8") if size else ""
+        parsed = parse_qs(raw, keep_blank_values=True)
+        return {k: v[0] for k, v in parsed.items()}
+
     def do_GET(self):
         query = urlparse(self.path)
         if query.path == "/health":
             self.send_page("OK", 200)
             return
+
+        user = get_current_user(self.headers)
+        if query.path == "/login":
+            if user:
+                self._redirect("/")
+                return
+            params = parse_qs(query.query)
+            self.send_page(
+                render_login_page(
+                    error=params.get("err", [""])[0],
+                    notice=params.get("msg", [""])[0],
+                    mode=params.get("mode", ["login"])[0],
+                )
+            )
+            return
+
         if query.path != "/":
             self.send_page("Page not found", 404)
             return
+
+        if not user:
+            self._redirect("/login")
+            return
+
         params = parse_qs(query.query)
         message = params.get("msg", [""])[0]
         try:
             page = int(params.get("page", ["1"])[0])
         except ValueError:
             page = 1
-        self.send_page(render_page(message, page))
+        self.send_page(render_page(message, page, username=user))
 
     def do_POST(self):
         path = urlparse(self.path)
         try:
+            if path.path == "/login":
+                form = self._read_form()
+                user = authenticate_user(form.get("username", ""), form.get("password", ""))
+                if not user:
+                    self.send_page(render_login_page(error="Invalid username or password."), 401)
+                    return
+                token = create_session_token(user)
+                self._redirect("/", f"{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/")
+                return
+
+            if path.path == "/register":
+                form = self._read_form()
+                ok, info = register_user(form.get("username", ""), form.get("password", ""))
+                if not ok:
+                    self.send_page(render_login_page(error=info, mode="register"), 400)
+                    return
+                token = create_session_token(info)
+                self._redirect("/?msg=Account+created", f"{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Lax; Path=/")
+                return
+
+            if path.path == "/logout":
+                self._redirect("/login?msg=Signed+out", f"{SESSION_COOKIE_NAME}=; Max-Age=0; HttpOnly; SameSite=Lax; Path=/")
+                return
+
+            user = get_current_user(self.headers)
+            if not user:
+                if path.path == "/ask":
+                    self.send_json({"error": "Please sign in first."}, 401)
+                elif path.path == "/upload":
+                    self.send_page("Please sign in first.", 401)
+                else:
+                    self._redirect("/login")
+                return
+
             if path.path == "/sample":
                 run_pipeline(generate())
-                self.send_response(303)
-                self.send_header("Location", "/?msg=Sample+completed")
-                self.end_headers()
+                self._redirect("/?msg=Sample+completed")
             elif path.path == "/upload":
                 filename = Path(parse_qs(path.query).get("filename", ["upload.csv"])[0]).name
                 if Path(filename).suffix.lower() not in [".csv", ".json", ".parquet"]:

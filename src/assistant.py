@@ -1,270 +1,433 @@
 import json
-import os
-import re
-import urllib.error
-import urllib.request
+import time
 from collections import defaultdict
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
 from src.analytics import _num, get_sql_analytics
-from src.config import DATA_DIR
-from src.pipeline import read_csv
+from src.cache import get_cached_answer, invalidate_all_caches, set_cached_answer
+from src.db import execute_readonly_sql, get_snowflake_data_version, load_datasets_from_snowflake
+from src.ollama_nlu import VALID_INTENTS, clarify_user_question, generate_grounded_answer
 
-OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
-OLLAMA_TIMEOUT = int(os.getenv("OLLAMA_TIMEOUT", "120"))
+METRIC_COLUMN_MAP = {
+    "temperature": ("mean_temperature_c", "°C", "mean temperature"),
+    "rainfall": ("total_rainfall_mm", "mm", "total rainfall"),
+    "humidity": ("mean_humidity_pct", "%", "mean humidity"),
+}
+
+
+def invalidate_assistant_cache() -> None:
+    """Clear cached Q&A responses in Redis and memory."""
+    invalidate_all_caches()
 
 
 class AssistantState(TypedDict, total=False):
     question: str
-    data_dir: str
+    data_source: str
+    data_version: str
+    db_error: str
     datasets: dict
     intent: str
-    matched_city: str
+    city: str
+    metric: str
+    operation: str
+    filters: dict
+    sql: str
+    sql_rows: list[dict]
+    nlu_source: str
     facts: str
     answer: str
     engine: str
+    timings: dict
 
 
 def _load_datasets(state: AssistantState) -> AssistantState:
-    base = Path(state.get("data_dir") or DATA_DIR)
-    meta_file = base / "metadata" / "latest_run.json"
-    metadata = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.exists() else {}
+    t0 = time.perf_counter()
+    timings = dict(state.get("timings") or {})
+    try:
+        db_datasets = load_datasets_from_snowflake(include_daily=False)
+        timings["context_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+        return {
+            "datasets": db_datasets,
+            "data_source": "snowflake",
+            "data_version": str(db_datasets.get("data_version", "0:0")),
+            "db_error": "",
+            "timings": timings,
+        }
+    except Exception as exc:
+        timings["context_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+        empty = {
+            "data_version": "0:0",
+            "metadata": {},
+            "silver": [],
+            "silver_count": 0,
+            "daily": [],
+            "summary": [],
+            "scd": [],
+            "rejected": [],
+        }
+        return {
+            "datasets": empty,
+            "data_source": "snowflake",
+            "data_version": "0:0",
+            "db_error": str(exc),
+            "timings": timings,
+        }
 
-    datasets = {
-        "metadata": metadata,
-        "silver": read_csv(base / "silver" / "climate_clean"),
-        "daily": read_csv(base / "gold" / "daily_city_climate"),
-        "summary": read_csv(base / "gold" / "city_summary"),
-        "scd": read_csv(base / "gold" / "dim_city_scd2"),
-        "rejected": read_csv(base / "quarantine" / "rejected_records"),
-    }
-    return {"datasets": datasets}
 
-
-def _classify_question(state: AssistantState) -> AssistantState:
-    q = (state.get("question") or "").strip().lower()
+def _understand_question(state: AssistantState) -> AssistantState:
+    """Use Ollama NLU to extract intent, city, metric, operation, filters, and SQL."""
+    t0 = time.perf_counter()
+    timings = dict(state.get("timings") or {})
     datasets = state.get("datasets") or {}
     summary = datasets.get("summary") or []
-    silver = datasets.get("silver") or []
+    silver_count = datasets.get("silver_count", len(datasets.get("silver") or []))
 
-    if not summary and not silver:
-        return {"intent": "no_data", "matched_city": ""}
+    if not summary and silver_count == 0:
+        timings["llm_nlu_ms"] = 0.0
+        return {
+            "intent": "no_data",
+            "city": "",
+            "metric": "all",
+            "operation": "detail",
+            "filters": {},
+            "sql": "",
+            "nlu_source": "none",
+            "timings": timings,
+        }
 
-    cities = sorted(
-        {str(r.get("city", "")).strip() for r in (summary or silver) if r.get("city")},
-        key=len,
-        reverse=True,
-    )
-    matched_city = next((c for c in cities if re.search(rf"\b{re.escape(c.lower())}\b", q)), "")
-
-    if any(k in q for k in ("reject", "quarantine", "invalid", "error", "validation", "quality", "failed")):
-        intent = "quality"
-    elif any(k in q for k in ("scd", "history", "band", "type 2")):
-        intent = "scd"
-    elif matched_city:
-        intent = "city_detail"
-    elif any(k in q for k in ("month", "trend", "monthly")):
-        intent = "monthly"
-    elif any(k in q for k in ("hot", "warm", "cold", "cool", "rain", "wet", "humid", "highest", "lowest", "top", "most", "least", "max", "min", "compare", "cities", "temp")):
-        intent = "ranking"
-    else:
-        intent = "overview"
-
-    return {"intent": intent, "matched_city": matched_city}
+    cities = sorted({str(r.get("city", "")).strip() for r in summary if r.get("city")})
+    nlu = clarify_user_question((state.get("question") or "").strip(), cities)
+    timings["llm_nlu_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+    nlu["timings"] = timings
+    return nlu
 
 
 def _route_intent(state: AssistantState) -> str:
-    return "no_data" if state.get("intent") == "no_data" else "compute_facts"
+    intent = state.get("intent", "overview")
+    if intent == "no_data":
+        return "no_data"
+    if state.get("city") and intent in ("ranking", "overview"):
+        return "city_detail"
+    return intent if intent in VALID_INTENTS else "overview"
 
 
 def _answer_no_data(state: AssistantState) -> AssistantState:
+    err = state.get("db_error")
+    timings = dict(state.get("timings") or {})
+    timings.setdefault("sql_ms", 0.0)
+    timings.setdefault("llm_answer_ms", 0.0)
+    if err:
+        return {
+            "answer": f"Unable to load cleaned datasets from Snowflake DB ({err}).",
+            "engine": "langgraph",
+            "timings": timings,
+        }
     return {
-        "answer": "No cleaned dataset is available yet. Click 'Run Sample Data' or upload a CSV/JSON/Parquet file first, then ask your question.",
+        "answer": "No cleaned dataset is available in Snowflake DB yet. Run the pipeline first, then ask your question.",
         "engine": "langgraph",
+        "timings": timings,
     }
 
 
-def _compute_facts(state: AssistantState) -> AssistantState:
-    intent = state.get("intent", "overview")
-    q = (state.get("question") or "").lower()
-    ds = state["datasets"]
-    meta = ds["metadata"]
-    silver = ds["silver"]
-    daily = ds["daily"]
-    summary = ds["summary"]
-    scd = ds["scd"]
-    rejected = ds["rejected"]
+def _try_generated_sql(sql: str) -> list[dict]:
+    if not sql:
+        return []
+    try:
+        return execute_readonly_sql(sql)
+    except Exception:
+        return []
 
-    if intent == "quality":
-        if not rejected:
-            facts = f"All {len(silver)} validated records passed quality checks with 0 rejected rows."
-        else:
-            counts = defaultdict(int)
-            for row in rejected:
-                counts[row.get("rejection_reason", "unknown")] += 1
-            breakdown = ", ".join(f"{reason}: {cnt}" for reason, cnt in sorted(counts.items(), key=lambda x: -x[1]))
-            bronze = meta.get("bronze_rows", len(silver) + len(rejected))
-            facts = (
-                f"Validation processed {bronze} bronze rows: {len(silver)} passed into Silver and "
-                f"{len(rejected)} were quarantined. Rejection reasons: {breakdown}."
-            )
-    elif intent == "scd":
-        if not scd:
-            facts = "No SCD Type 2 history records are available yet."
-        else:
-            current = [r for r in scd if str(r.get("is_current", "")).lower() in ("true", "1", "yes")]
-            rows = current or scd[-10:]
-            parts = [f"{r.get('city')}: {r.get('climate_band')} ({r.get('mean_temperature_c')}°C)" for r in rows]
-            facts = f"SCD Type 2 tracks {len(scd)} historical record(s). Current city bands: " + "; ".join(parts) + "."
-    elif intent == "city_detail":
-        city = state["matched_city"]
-        summary_row = next((r for r in summary if str(r.get("city", "")).lower() == city.lower()), None)
-        daily_rows = [r for r in daily if str(r.get("city", "")).lower() == city.lower()]
-        if not summary_row:
-            facts = f"No summary records were found for {city}."
-        else:
-            lines = [
-                f"{summary_row.get('city')} (cleaned Gold summary): "
-                f"mean temperature {summary_row.get('mean_temperature_c')}°C, "
-                f"total rainfall {summary_row.get('total_rainfall_mm')} mm, "
-                f"mean humidity {summary_row.get('mean_humidity_pct')}%, "
-                f"across {summary_row.get('days_observed')} day(s) observed."
-            ]
-            if daily_rows:
-                hottest = max(daily_rows, key=lambda r: _num(r.get("max_temperature_c"), -999))
-                rainiest = max(daily_rows, key=lambda r: _num(r.get("total_rainfall_mm"), -1))
-                lines.append(
-                    f"Peak daily max temp: {hottest.get('max_temperature_c')}°C on {hottest.get('observation_date')}; "
-                    f"rainiest day: {rainiest.get('total_rainfall_mm')} mm on {rainiest.get('observation_date')}."
-                )
-            facts = " ".join(lines)
-    elif intent == "monthly":
-        analytics = get_sql_analytics(silver, daily, summary, scd, rejected)
-        monthly = analytics[2]["rows"] if len(analytics) > 2 else []
-        if not monthly:
-            facts = "No monthly trend data is available."
-        else:
-            sample = "; ".join(
-                f"{r['city']} ({r['month']}): {r['monthly_avg_temp_c']}°C, {r['monthly_rainfall_mm']} mm"
-                for r in monthly[:12]
-            )
-            facts = f"Monthly climate summary ({len(monthly)} city-month entries): {sample}."
-    elif intent == "ranking":
-        if any(k in q for k in ("rain", "wet")):
-            by_rain = sorted(summary, key=lambda r: _num(r.get("total_rainfall_mm")), reverse=True)
-            top_city = by_rain[0]
-            top_day = max(daily, key=lambda r: _num(r.get("total_rainfall_mm"))) if daily else None
-            facts = f"Wettest city overall: {top_city['city']} ({top_city['total_rainfall_mm']} mm total rainfall)."
-            if top_day:
-                facts += f" Rainiest single day: {top_day['city']} on {top_day['observation_date']} with {top_day['total_rainfall_mm']} mm."
-        elif "humid" in q:
-            by_hum = sorted(summary, key=lambda r: _num(r.get("mean_humidity_pct")), reverse=True)
-            facts = (
-                f"Most humid city: {by_hum[0]['city']} ({by_hum[0]['mean_humidity_pct']}% mean humidity). "
-                f"Least humid: {by_hum[-1]['city']} ({by_hum[-1]['mean_humidity_pct']}%)."
-            )
-        elif any(k in q for k in ("cold", "cool", "low", "min")):
-            by_temp = sorted(summary, key=lambda r: _num(r.get("mean_temperature_c")))
-            facts = f"Coolest city by mean temperature: {by_temp[0]['city']} ({by_temp[0]['mean_temperature_c']}°C)."
-        else:
-            by_temp = sorted(summary, key=lambda r: _num(r.get("mean_temperature_c")), reverse=True)
-            top = by_temp[0]
-            limit = 10 if any(k in q for k in ("all", "rank", "compare", "list")) else 5
-            ranking = ", ".join(f"{r['city']} ({r['mean_temperature_c']}°C)" for r in by_temp[:limit])
-            facts = f"Hottest city: {top['city']} ({top['mean_temperature_c']}°C mean temperature). Top {min(limit, len(by_temp))}: {ranking}."
+
+def _run_with_sql_and_fallback(state: AssistantState, fallback_fn) -> AssistantState:
+    """Execute LLM-generated SQL and fallback Gold analytics in parallel, measuring sql_ms."""
+    t0 = time.perf_counter()
+    timings = dict(state.get("timings") or {})
+    sql = state.get("sql", "")
+    city = (state.get("city") or "").strip()
+    if city and sql and city.lower() not in sql.lower():
+        sql = ""
+
+    if sql:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            sql_fut = pool.submit(_try_generated_sql, sql)
+            fb_fut = pool.submit(fallback_fn, state)
+            sql_rows = sql_fut.result()
+            fb_res = fb_fut.result()
     else:
-        cities = ", ".join(str(r.get("city")) for r in summary)
-        facts = (
-            f"Cleaned dataset summary (last input: {meta.get('input_file', 'unknown')}): "
-            f"{len(silver)} valid Silver rows, {len(rejected)} rejected rows, {len(summary)} cities ({cities})."
-        )
+        sql_rows = []
+        fb_res = fallback_fn(state)
 
+    timings["sql_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+    has_non_null = any(v is not None for row in sql_rows for v in row.values())
+    if sql_rows and has_non_null:
+        facts = f"SQL query result ({len(sql_rows)} row(s)): {json.dumps(sql_rows[:10], default=str)}"
+    else:
+        sql_rows = []
+        facts = fb_res.get("facts", "")
+    return {"facts": facts, "sql_rows": sql_rows, "timings": timings}
+
+
+def _city_fallback(state: AssistantState) -> dict:
+    city = state.get("city") or ""
+    metric = state.get("metric", "all")
+    filters = state.get("filters") or {}
+    ds = state["datasets"]
+    summary = ds["summary"]
+
+    summary_row = next((r for r in summary if str(r.get("city", "")).lower() == city.lower()), None)
+    if not summary_row:
+        return {"facts": f"No Gold summary records were found for '{city}'."}
+
+    parts = []
+    if metric in ("temperature", "all"):
+        parts.append(f"mean temperature {summary_row.get('mean_temperature_c')}°C")
+    if metric in ("rainfall", "all"):
+        parts.append(f"total rainfall {summary_row.get('total_rainfall_mm')} mm")
+    if metric in ("humidity", "all"):
+        parts.append(f"mean humidity {summary_row.get('mean_humidity_pct')}%")
+
+    line = (
+        f"{summary_row.get('city')} (Gold summary across {summary_row.get('days_observed')} day(s)): "
+        + ", ".join(parts)
+        + "."
+    )
+
+    if filters.get("date"):
+        try:
+            daily_rows = execute_readonly_sql(
+                f"SELECT city, observation_date, avg_temperature_c, min_temperature_c, max_temperature_c, "
+                f"total_rainfall_mm, avg_humidity_pct FROM gold_daily_climate "
+                f"WHERE LOWER(city) = '{city.lower().replace(chr(39), '')}' "
+                f"AND observation_date = '{str(filters['date']).replace(chr(39), '')}' LIMIT 5"
+            )
+            if daily_rows:
+                d = daily_rows[0]
+                line += (
+                    f" On {d['observation_date']}: avg {d.get('avg_temperature_c')}°C "
+                    f"(min {d.get('min_temperature_c')}°C, max {d.get('max_temperature_c')}°C), "
+                    f"rainfall {d.get('total_rainfall_mm')} mm."
+                )
+        except Exception:
+            pass
+    elif state.get("operation") in ("max", "min", "trend") or filters.get("month"):
+        try:
+            safe_city = city.lower().replace("'", "")
+            month_filter = (
+                f" AND TO_CHAR(observation_date, 'YYYY-MM') = '{str(filters['month']).replace(chr(39), '')}'"
+                if filters.get("month")
+                else ""
+            )
+            monthly_rows = execute_readonly_sql(
+                f"SELECT TO_CHAR(observation_date, 'YYYY-MM') AS month, "
+                f"MAX(max_temperature_c) AS max_temp_c, MIN(min_temperature_c) AS min_temp_c, "
+                f"ROUND(SUM(total_rainfall_mm), 2) AS total_rainfall_mm "
+                f"FROM gold_daily_climate WHERE LOWER(city) = '{safe_city}'{month_filter} "
+                f"GROUP BY month ORDER BY month LIMIT 12"
+            )
+            if monthly_rows:
+                m_parts = [
+                    f"{r['month']}: max {r['max_temp_c']}°C, min {r['min_temp_c']}°C, rain {r['total_rainfall_mm']} mm"
+                    for r in monthly_rows
+                ]
+                line += " Monthly breakdown: " + "; ".join(m_parts) + "."
+        except Exception:
+            pass
+    return {"facts": line}
+
+
+def _ranking_fallback(state: AssistantState) -> dict:
+    metric = state.get("metric", "temperature")
+    if metric not in METRIC_COLUMN_MAP:
+        metric = "temperature"
+    col, unit, label = METRIC_COLUMN_MAP[metric]
+    ascending = state.get("operation", "max") == "min"
+    filters = state.get("filters") or {}
+    try:
+        limit = max(1, min(int(filters.get("limit") or 5), 15))
+    except (TypeError, ValueError):
+        limit = 5
+
+    summary = state["datasets"]["summary"]
+    ordered = sorted(summary, key=lambda r: _num(r.get(col)), reverse=not ascending)
+    if not ordered:
+        return {"facts": "No Gold city summary rows are available."}
+
+    top = ordered[0]
+    direction = "lowest" if ascending else "highest"
+    facts = f"City with {direction} {label}: {top['city']} ({top[col]} {unit})."
+    if limit > 1 and len(ordered) > 1:
+        top_list = ", ".join(f"{r['city']} ({r[col]} {unit})" for r in ordered[:limit])
+        facts += f" Top {min(limit, len(ordered))}: {top_list}."
     return {"facts": facts}
 
 
-def _call_ollama(question: str, facts: str, datasets: dict) -> str:
-    """Query local Ollama model with compact grounded dataset context."""
-    summary = datasets.get("summary") or []
-    context = {
-        "input_file": (datasets.get("metadata") or {}).get("input_file"),
-        "silver_rows_count": len(datasets.get("silver") or []),
-        "rejected_rows_count": len(datasets.get("rejected") or []),
-        "cities_count": len(summary),
-        "top_5_hottest": sorted(summary, key=lambda r: _num(r.get("mean_temperature_c")), reverse=True)[:5],
-        "computed_facts": facts,
-    }
-    payload = {
-        "model": OLLAMA_MODEL,
-        "stream": False,
-        "think": False,
-        "keep_alive": "10m",
-        "options": {"num_predict": 300},
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "/no_think You are a concise Climate Data Lakehouse assistant. "
-                    "Answer the user's question directly in 1 to 3 sentences using ONLY computed_facts and the provided summary. "
-                    "Do not include step-by-step reasoning."
-                ),
-            },
-            {
-                "role": "user",
-                "content": f"Context:\n{json.dumps(context, ensure_ascii=False)}\n\nQuestion: {question}\n/no_think",
-            },
-        ],
-    }
-    req = urllib.request.Request(
-        f"{OLLAMA_BASE_URL.rstrip('/')}/api/chat",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
+def _monthly_fallback(state: AssistantState) -> dict:
+    ds = state["datasets"]
+    city = state.get("city") or ""
+    filters = state.get("filters") or {}
+    daily = ds["daily"]
+    if not daily:
+        try:
+            where = f"WHERE LOWER(city) = '{city.lower().replace(chr(39), '')}'" if city else ""
+            daily = execute_readonly_sql(
+                f"SELECT city, observation_date, avg_temperature_c, total_rainfall_mm "
+                f"FROM gold_daily_climate {where} LIMIT 500"
+            )
+        except Exception:
+            daily = []
+
+    analytics = get_sql_analytics(ds["silver"], daily, ds["summary"], ds["scd"], ds["rejected"])
+    monthly = analytics[2]["rows"] if len(analytics) > 2 else []
+    if city:
+        monthly = [r for r in monthly if str(r.get("city", "")).lower() == city.lower()]
+    if filters.get("month"):
+        monthly = [r for r in monthly if str(r.get("month", "")) == str(filters["month"])]
+    if not monthly:
+        return {"facts": "No matching monthly trend data is available in Gold."}
+
+    sample = "; ".join(
+        f"{r['city']} ({r['month']}): {r['monthly_avg_temp_c']}°C, {r['monthly_rainfall_mm']} mm"
+        for r in monthly[:12]
     )
-    with urllib.request.urlopen(req, timeout=OLLAMA_TIMEOUT) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    content = ((data.get("message") or {}).get("content") or "").strip()
-    content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
-    if not content:
-        raise ValueError("Empty response from Ollama")
-    return content
+    return {"facts": f"Monthly Gold climate summary ({len(monthly)} entries): {sample}."}
 
 
-def _ollama_answer(state: AssistantState) -> AssistantState:
-    facts = state.get("facts", "")
-    question = state.get("question", "")
-    datasets = state.get("datasets") or {}
-    try:
-        reply = _call_ollama(question, facts, datasets)
-        return {"answer": reply, "engine": f"langgraph + ollama ({OLLAMA_MODEL})"}
-    except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError):
-        return {"answer": facts, "engine": "langgraph (fallback)"}
+def _scd_fallback(state: AssistantState) -> dict:
+    scd = state["datasets"]["scd"]
+    city = state.get("city") or ""
+    filters = state.get("filters") or {}
+    if not scd:
+        return {"facts": "No SCD Type 2 history records are available in Gold."}
+
+    rows = scd
+    if city:
+        rows = [r for r in rows if str(r.get("city", "")).lower() == city.lower()]
+    if filters.get("climate_band"):
+        band = str(filters["climate_band"]).lower()
+        rows = [r for r in rows if str(r.get("climate_band", "")).lower() == band]
+    current = [r for r in rows if str(r.get("is_current", "")).lower() in ("true", "1", "yes")]
+    display = (current or rows)[:12]
+    parts = [f"{r.get('city')}: {r.get('climate_band')} ({r.get('mean_temperature_c')}°C)" for r in display]
+    return {"facts": f"SCD Type 2 tracks {len(scd)} total record(s). Matching bands: " + "; ".join(parts) + "."}
+
+
+def _quality_fallback(state: AssistantState) -> dict:
+    ds = state["datasets"]
+    meta = ds["metadata"]
+    silver_count = ds.get("silver_count", len(ds["silver"]))
+    rejected = ds["rejected"]
+    if not rejected:
+        return {"facts": f"All {silver_count} validated records passed quality checks with 0 rejected rows."}
+
+    counts = defaultdict(int)
+    for row in rejected:
+        counts[row.get("rejection_reason", "unknown")] += 1
+    breakdown = ", ".join(f"{reason}: {cnt}" for reason, cnt in sorted(counts.items(), key=lambda x: -x[1]))
+    bronze = meta.get("bronze_rows", silver_count + len(rejected))
+    return {
+        "facts": (
+            f"Validation processed {bronze} bronze rows: {silver_count} passed into Silver and "
+            f"{len(rejected)} were quarantined. Rejection reasons: {breakdown}."
+        )
+    }
+
+
+def _overview_fallback(state: AssistantState) -> dict:
+    ds = state["datasets"]
+    meta = ds["metadata"]
+    summary = ds["summary"]
+    silver_count = ds.get("silver_count", len(ds["silver"]))
+    rejected = ds["rejected"]
+    cities = ", ".join(str(r.get("city")) for r in summary[:10])
+    extra = f" (+{len(summary) - 10} more)" if len(summary) > 10 else ""
+    return {
+        "facts": (
+            f"Gold & Silver overview (source: {state.get('data_source', 'snowflake')}, input: {meta.get('input_file', 'unknown')}): "
+            f"{silver_count} valid Silver rows, {len(rejected)} rejected rows, {len(summary)} cities ({cities}{extra})."
+        )
+    }
+
+
+def _analytics_city(state: AssistantState) -> AssistantState:
+    return _run_with_sql_and_fallback(state, _city_fallback)
+
+
+def _analytics_ranking(state: AssistantState) -> AssistantState:
+    return _run_with_sql_and_fallback(state, _ranking_fallback)
+
+
+def _analytics_monthly(state: AssistantState) -> AssistantState:
+    return _run_with_sql_and_fallback(state, _monthly_fallback)
+
+
+def _analytics_scd(state: AssistantState) -> AssistantState:
+    return _run_with_sql_and_fallback(state, _scd_fallback)
+
+
+def _analytics_quality(state: AssistantState) -> AssistantState:
+    return _run_with_sql_and_fallback(state, _quality_fallback)
+
+
+def _analytics_overview(state: AssistantState) -> AssistantState:
+    return _run_with_sql_and_fallback(state, _overview_fallback)
+
+
+def _format_answer(state: AssistantState) -> AssistantState:
+    t0 = time.perf_counter()
+    timings = dict(state.get("timings") or {})
+    structured_result = {
+        "intent": state.get("intent"),
+        "city": state.get("city"),
+        "metric": state.get("metric"),
+        "operation": state.get("operation"),
+        "filters": state.get("filters"),
+        "sql_rows": state.get("sql_rows") or [],
+        "gold_result": state.get("facts", ""),
+    }
+    answer, engine = generate_grounded_answer(
+        state.get("question", ""),
+        structured_result,
+        state.get("nlu_source", "fallback"),
+    )
+    timings["llm_answer_ms"] = round((time.perf_counter() - t0) * 1000, 2)
+    return {"answer": answer, "engine": engine, "timings": timings}
 
 
 def build_assistant_graph():
     builder = StateGraph(AssistantState)
     builder.add_node("load_data", _load_datasets)
-    builder.add_node("classify", _classify_question)
+    builder.add_node("understand_question", _understand_question)
     builder.add_node("no_data", _answer_no_data)
-    builder.add_node("compute_facts", _compute_facts)
-    builder.add_node("ollama_answer", _ollama_answer)
+    builder.add_node("city_detail", _analytics_city)
+    builder.add_node("ranking", _analytics_ranking)
+    builder.add_node("monthly", _analytics_monthly)
+    builder.add_node("scd", _analytics_scd)
+    builder.add_node("quality", _analytics_quality)
+    builder.add_node("overview", _analytics_overview)
+    builder.add_node("format_answer", _format_answer)
 
     builder.add_edge(START, "load_data")
-    builder.add_edge("load_data", "classify")
+    builder.add_edge("load_data", "understand_question")
     builder.add_conditional_edges(
-        "classify",
+        "understand_question",
         _route_intent,
         {
             "no_data": "no_data",
-            "compute_facts": "compute_facts",
+            "city_detail": "city_detail",
+            "ranking": "ranking",
+            "monthly": "monthly",
+            "scd": "scd",
+            "quality": "quality",
+            "overview": "overview",
         },
     )
     builder.add_edge("no_data", END)
-    builder.add_edge("compute_facts", "ollama_answer")
-    builder.add_edge("ollama_answer", END)
+    for node in ("city_detail", "ranking", "monthly", "scd", "quality", "overview"):
+        builder.add_edge(node, "format_answer")
+    builder.add_edge("format_answer", END)
 
     return builder.compile()
 
@@ -272,19 +435,60 @@ def build_assistant_graph():
 _GRAPH = None
 
 
-def ask_dataset_assistant(question: str, data_dir: Path | str | None = None) -> dict:
-    """Answer a natural-language question about the cleaned datasets using LangGraph + Ollama."""
+def ask_dataset_assistant(question: str) -> dict:
+    """Answer a natural-language question about Snowflake Gold datasets with caching and stage telemetry."""
     global _GRAPH
     if _GRAPH is None:
         _GRAPH = build_assistant_graph()
 
+    t_total = time.perf_counter()
     cleaned_q = (question or "").strip()
     if not cleaned_q:
-        return {"answer": "Please enter a question about the cleaned datasets.", "intent": "empty", "engine": "langgraph"}
+        return {
+            "answer": "Please enter a question about the cleaned datasets.",
+            "intent": "empty",
+            "engine": "langgraph",
+            "cache_status": "miss",
+            "cache_backend": "memory",
+            "timings": {"total_ms": 0.0},
+        }
 
-    result = _GRAPH.invoke({"question": cleaned_q, "data_dir": str(data_dir or DATA_DIR)})
-    return {
+    try:
+        current_version = get_snowflake_data_version()
+    except Exception:
+        current_version = "0:0"
+
+    cached, backend = get_cached_answer(cleaned_q, current_version)
+    if cached is not None:
+        hit_payload = dict(cached)
+        hit_payload["cache_status"] = "hit"
+        hit_payload["cache_backend"] = backend
+        hit_payload["timings"] = {
+            **cached.get("timings", {}),
+            "total_ms": round((time.perf_counter() - t_total) * 1000, 2),
+        }
+        return hit_payload
+
+    result = _GRAPH.invoke({"question": cleaned_q})
+    timings = dict(result.get("timings") or {})
+    timings["total_ms"] = round((time.perf_counter() - t_total) * 1000, 2)
+
+    response = {
         "answer": result.get("answer", "Unable to answer that question."),
         "intent": result.get("intent", "overview"),
+        "city": result.get("city", ""),
+        "metric": result.get("metric", "all"),
+        "operation": result.get("operation", "detail"),
+        "filters": result.get("filters", {}),
+        "sql": result.get("sql", ""),
+        "data_source": result.get("data_source", "snowflake"),
         "engine": result.get("engine", "langgraph"),
+        "cache_status": "miss",
+        "cache_backend": backend,
+        "timings": timings,
     }
+
+    if result.get("intent") != "no_data":
+        response["cache_backend"] = set_cached_answer(cleaned_q, current_version, response)
+
+    return response

@@ -36,6 +36,6 @@ jobs:
           python -m app &
           APP_PID=$!
           sleep 2
-          curl -fsS http://127.0.0.1:8501/ | grep -q "Climate Data Lakehouse"
+          curl -fsSL http://127.0.0.1:8501/ | grep -q "Climate Data Lakehouse"
           kill $APP_PID
 

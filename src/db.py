@@ -1,7 +1,17 @@
 import json
 import os
+import re
+import threading
 from pathlib import Path
 from src.analytics import get_sql_analytics
+from src.cache import get_cached_gold, invalidate_all_caches, set_cached_gold
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+except ImportError:
+    pass
 
 SNOWFLAKE_ACCOUNT = os.getenv("SNOWFLAKE_ACCOUNT", "YWSCPYV-UQ85402")
 SNOWFLAKE_USER = os.getenv("SNOWFLAKE_USER", "MGDHARAN7@GMAIL.COM")
@@ -257,5 +267,192 @@ def save_pipeline_to_snowflake(
             _replace_rows(cur, "analytics_queries", ["query_id", "title", "sql_text"], queries)
             _create_views(cur)
         conn.commit()
+        invalidate_db_cache()
     finally:
         conn.close()
+
+
+_CONN = None
+_CONN_LOCK = threading.RLock()
+_CACHE_LOCK = threading.Lock()
+_GOLD_CACHE: dict = {"version": None, "datasets": None}
+
+ALLOWED_READ_TABLES = {
+    "gold_city_summary",
+    "gold_daily_climate",
+    "gold_dim_city_scd2",
+    "silver_climate",
+    "quarantine_rejected",
+    "bronze_user_uploads",
+    "analytics_queries",
+    "v_climate_insights",
+    "v_city_rainfall_rank",
+    "v_hottest_day_per_city",
+}
+_FORBIDDEN_SQL_RE = re.compile(
+    r"\b(insert|update|delete|drop|alter|truncate|create|merge|grant|revoke|call|exec|put|get|copy)\b",
+    re.IGNORECASE,
+)
+
+
+def get_pooled_connection():
+    """Return a reusable thread-safe Snowflake connection, reconnecting if closed."""
+    global _CONN
+    with _CONN_LOCK:
+        if _CONN is not None:
+            try:
+                if not _CONN.is_closed():
+                    return _CONN
+            except Exception:
+                pass
+        _CONN = get_connection()
+        return _CONN
+
+
+def invalidate_db_cache() -> None:
+    """Invalidate cached Gold-layer datasets in memory and Redis when underlying data changes."""
+    with _CACHE_LOCK:
+        _GOLD_CACHE["version"] = None
+        _GOLD_CACHE["datasets"] = None
+    invalidate_all_caches()
+
+
+def get_snowflake_data_version(cur=None) -> str:
+    """Return a lightweight version key reflecting the latest Snowflake upload."""
+    own_cur = cur is None
+    if own_cur:
+        conn = get_pooled_connection()
+        cur = conn.cursor()
+    try:
+        cur.execute("SELECT COALESCE(MAX(upload_id), 0), COUNT(*) FROM bronze_user_uploads")
+        row = cur.fetchone() or (0, 0)
+        return f"{int(row[0] or 0)}:{int(row[1] or 0)}"
+    finally:
+        if own_cur:
+            cur.close()
+
+
+def validate_readonly_sql(sql: str) -> str:
+    """Ensure LLM-generated SQL is a single safe SELECT/WITH query on Lakehouse tables."""
+    cleaned = (sql or "").strip().rstrip(";").strip()
+    if not cleaned:
+        raise ValueError("Empty SQL query")
+    if ";" in cleaned:
+        raise ValueError("Multiple SQL statements are not allowed")
+    upper = cleaned.lstrip("(").upper()
+    if not (upper.startswith("SELECT") or upper.startswith("WITH")):
+        raise ValueError("Only SELECT queries are allowed")
+    if _FORBIDDEN_SQL_RE.search(cleaned):
+        raise ValueError("Mutating SQL keywords are not allowed")
+    if "LIMIT" not in upper:
+        cleaned = f"{cleaned} LIMIT 25"
+    return cleaned
+
+
+def execute_readonly_sql(sql: str) -> list[dict]:
+    """Validate and execute a read-only SQL query against Snowflake using the pooled connection."""
+    safe_sql = validate_readonly_sql(sql)
+    with _CONN_LOCK:
+        conn = get_pooled_connection()
+        try:
+            with conn.cursor() as cur:
+                return _fetch_dicts(cur, safe_sql)
+        except Exception:
+            global _CONN
+            _CONN = None
+            conn = get_pooled_connection()
+            with conn.cursor() as cur:
+                return _fetch_dicts(cur, safe_sql)
+
+
+def _fetch_dicts(cur, sql: str) -> list[dict]:
+    cur.execute(sql)
+    cols = [d[0].lower() for d in (cur.description or [])]
+    rows = []
+    for rec in cur.fetchall():
+        row = {}
+        for col, val in zip(cols, rec):
+            if hasattr(val, "isoformat"):
+                row[col] = val.isoformat()
+            else:
+                row[col] = val
+        rows.append(row)
+    return rows
+
+
+def load_datasets_from_snowflake(include_daily: bool = False) -> dict:
+    """Load Gold, Quarantine, and Silver/Bronze metadata from Snowflake with versioned caching."""
+    with _CONN_LOCK:
+        conn = get_pooled_connection()
+        with conn.cursor() as cur:
+            version = get_snowflake_data_version(cur)
+            with _CACHE_LOCK:
+                cached = _GOLD_CACHE.get("datasets")
+                if _GOLD_CACHE.get("version") == version and cached is not None:
+                    if not include_daily or cached.get("daily"):
+                        return {**cached, "data_version": version}
+
+            redis_cached = get_cached_gold(version)
+            if redis_cached is not None and (not include_daily or redis_cached.get("daily")):
+                with _CACHE_LOCK:
+                    _GOLD_CACHE["version"] = version
+                    _GOLD_CACHE["datasets"] = redis_cached
+                return {**redis_cached, "data_version": version}
+
+            summary = _fetch_dicts(
+                cur,
+                "SELECT city, mean_temperature_c, total_rainfall_mm, mean_humidity_pct, days_observed "
+                "FROM gold_city_summary",
+            )
+            daily = (
+                _fetch_dicts(
+                    cur,
+                    "SELECT city, observation_date, avg_temperature_c, min_temperature_c, "
+                    "max_temperature_c, total_rainfall_mm, avg_humidity_pct, observation_count "
+                    "FROM gold_daily_climate",
+                )
+                if include_daily
+                else []
+            )
+            scd = _fetch_dicts(
+                cur,
+                "SELECT city, climate_band, mean_temperature_c, total_rainfall_mm, "
+                "effective_from, effective_to, is_current "
+                "FROM gold_dim_city_scd2",
+            )
+            rejected = _fetch_dicts(
+                cur,
+                "SELECT city, observation_date, temperature_c, rainfall_mm, humidity_pct, rejection_reason "
+                "FROM quarantine_rejected",
+            )
+            cur.execute("SELECT COUNT(*) FROM silver_climate")
+            silver_count = int((cur.fetchone() or [0])[0] or 0)
+
+            cur.execute(
+                "SELECT file_name, record_count FROM bronze_user_uploads "
+                "ORDER BY upload_id DESC LIMIT 1"
+            )
+            latest = cur.fetchone()
+            metadata = {
+                "input_file": latest[0] if latest else "snowflake",
+                "bronze_rows": int(latest[1] or 0) if latest else silver_count + len(rejected),
+                "silver_rows": silver_count,
+                "rejected_rows": len(rejected),
+            }
+
+            datasets = {
+                "data_version": version,
+                "metadata": metadata,
+                "silver": [],
+                "silver_count": silver_count,
+                "daily": daily,
+                "summary": summary,
+                "scd": scd,
+                "rejected": rejected,
+            }
+            with _CACHE_LOCK:
+                _GOLD_CACHE["version"] = version
+                _GOLD_CACHE["datasets"] = datasets
+            if not include_daily:
+                set_cached_gold(version, datasets)
+            return datasets

@@ -5,8 +5,16 @@ services:
       - "8501:8501"
     environment:
       SNOWFLAKE_PASSWORD: "${SNOWFLAKE_PASSWORD:-}"
+      REDIS_URL: "redis://redis:6379/0"
+    depends_on:
+      - redis
     volumes:
       - ./data:/app/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
 
   airflow:
     image: apache/airflow:2.10.4-python3.12
